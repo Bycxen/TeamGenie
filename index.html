@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI 智能分隊</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dark: '#424b54',
+                        beige: '#ebcfb2',
+                        accent: '#c5baaf'
+                    }
+                }
+            }
+        }
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+</head>
+
+<body class="bg-beige text-dark min-h-screen flex flex-col font-sans p-6">
+
+    <header class="text-center py-8">
+        <h1 class="text-3xl font-bold mb-2">🎈 AI 分隊助手</h1>
+        <p class="text-sm text-dark/70">輸入名單與條件，讓魔法發生</p>
+    </header>
+
+    <main class="flex-grow flex flex-col gap-6 max-w-md mx-auto w-full">
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-accent/30">
+            <textarea id="userInput" rows="4"
+                class="w-full bg-transparent resize-none outline-none text-lg placeholder-dark/40"
+                placeholder="例如：幫我把 Alice, Bob, Charlie, Dave 分成兩隊，但 Alice 不想跟 Bob 同隊..."></textarea>
+
+            <div class="flex justify-end mt-2">
+                <button id="submitBtn" onclick="sortTeams()"
+                    class="bg-dark text-white px-6 py-2 rounded-full font-medium active:scale-95 transition-transform flex items-center gap-2">
+                    <span>開始分隊</span>
+                    <span id="loadingIcon" class="hidden animate-spin">⏳</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="resultArea" class="hidden flex-col gap-4 mt-4 opacity-0 transition-opacity duration-500">
+            <h2 class="text-xl font-bold text-center">✨ 分隊結果</h2>
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-accent/30 whitespace-pre-wrap text-lg leading-relaxed"
+                id="resultText">
+            </div>
+            <button onclick="resetApp()" class="mt-4 text-dark/60 underline text-center w-full pb-8">
+                重新分配
+            </button>
+        </div>
+
+    </main>
+
+    <script>
+        async function sortTeams() {
+            const input = document.getElementById('userInput').value;
+            if (!input.trim()) return alert("請輸入分隊條件！");
+
+            const btn = document.getElementById('submitBtn');
+            const loading = document.getElementById('loadingIcon');
+            const resultArea = document.getElementById('resultArea');
+            const resultText = document.getElementById('resultText');
+
+            // 切換成 Loading 狀態
+            btn.disabled = true;
+            btn.classList.add('opacity-70');
+            loading.classList.remove('hidden');
+            resultArea.classList.add('hidden');
+            resultArea.classList.remove('opacity-100');
+
+            try {
+                // 呼叫你的 Python API (注意：如果要用手機測，這裡要把 127.0.0.1 換成你電腦的區網 IP)
+                const response = await fetch('http://192.168.1.103:8000/api/v1/sort-teams', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_message: input })
+                });
+
+                const data = await response.json();
+
+                // 顯示結果
+                resultText.innerText = data.data.result;
+                resultArea.classList.remove('hidden');
+                // 延遲一點點加透明度動畫，看起來更順暢
+                setTimeout(() => resultArea.classList.add('opacity-100'), 50);
+
+            } catch (error) {
+                alert("伺服器連線失敗，請檢查後端是否啟動！");
+                console.error(error);
+            } finally {
+                // 恢復按鈕狀態
+                btn.disabled = false;
+                btn.classList.remove('opacity-70');
+                loading.classList.add('hidden');
+            }
+        }
+
+        function resetApp() {
+            document.getElementById('userInput').value = '';
+            document.getElementById('resultArea').classList.add('hidden');
+            document.getElementById('resultArea').classList.remove('opacity-100');
+        }
+    </script>
+</body>
+
+</html>
