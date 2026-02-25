@@ -24,14 +24,14 @@ tools = [
         "type": "function",
         "function": {
             "name": "generate_balanced_teams",
-            "description": "根據玩家名單、隊伍數量與每隊人數，將玩家分配成多個隊伍，並符合不能同隊等限制。",
+            "description": "根據玩家名單、隊伍數量與每隊人數，將玩家分配成多個隊伍，並符合不能同隊、強制同隊、男女平均等限制。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "players": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "所有參與遊戲的玩家名單"
+                        "description": "所有參與遊戲的玩家名單（僅名字）"
                     },
                     "num_teams": {
                         "type": "integer",
@@ -47,7 +47,15 @@ tools = [
                             "type": "array",
                             "items": {"type": "string"}
                         },
-                        "description": "不能同隊的玩家配對列表，例如 [['Alice', 'Bob'], ['Eve', 'Frank']]"
+                        "description": "不能同隊的玩家配對列表，例如 [['Alice', 'Bob']]"
+                    },
+                    "forced_together": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "string"}
+                        },
+                        "description": "必須同隊的玩家配對列表，例如 [['Alice', 'Bob']]"
                     }
                 },
                 "required": ["players"]
@@ -56,14 +64,22 @@ tools = [
     }
 ]
 
-def generate_balanced_teams(players, num_teams=None, team_size=None, disallowed_pairs=None):
+# 全域暫存：每次 sort 時由 endpoint 注入，供 generate_balanced_teams 使用
+_current_player_tags: dict = {}
+
+
+def generate_balanced_teams(players, num_teams=None, team_size=None,
+                            disallowed_pairs=None, forced_together=None,
+                            tag_balance=False):
     if disallowed_pairs is None:
         disallowed_pairs = []
-        
+    if forced_together is None:
+        forced_together = []
+
     total_players = len(players)
     if total_players == 0:
         return "玩家名單為空。"
-        
+
     if team_size:
         num_teams = math.ceil(total_players / team_size)
     elif num_teams:
@@ -71,36 +87,88 @@ def generate_balanced_teams(players, num_teams=None, team_size=None, disallowed_
     else:
         num_teams = 2
         team_size = math.ceil(total_players / num_teams)
-        
+
     print(f"[後端執行] 收到玩家名單: {players}")
     print(f"[後端執行] 隊伍數: {num_teams}, 每隊人數: {team_size}")
-    print(f"[後端執行] 限制條件: {disallowed_pairs}")
-    
-    for _ in range(10000):
-        shuffled_players = players[:]
-        random.shuffle(shuffled_players)
-        
-        teams = [shuffled_players[i:i + team_size] for i in range(0, total_players, team_size)]
-        
-        valid = True
+    print(f"[後端執行] 不可同隊: {disallowed_pairs}")
+    print(f"[後端執行] 強制同隊: {forced_together}")
+    print(f"[後端執行] 標籤平衡: {tag_balance}")
+
+    # --- helper: 驗證限制 ---
+    def _check_constraints(teams):
         for team in teams:
             team_lower = [str(p).strip().lower() for p in team]
+            # 不可同隊
             for pair in disallowed_pairs:
                 if len(pair) == 2:
                     p1 = str(pair[0]).strip().lower()
                     p2 = str(pair[1]).strip().lower()
                     if p1 in team_lower and p2 in team_lower:
-                        valid = False
-                        break
-            if not valid:
-                break
-                
-        if valid:
+                        return False
+        # 強制同隊
+        for pair in forced_together:
+            if len(pair) < 2:
+                continue
+            pair_lower = [str(p).strip().lower() for p in pair]
+            # 找出第一個成員所在的隊伍
+            found_team = None
+            for team in teams:
+                team_lower = [str(p).strip().lower() for p in team]
+                if pair_lower[0] in team_lower:
+                    found_team = team_lower
+                    break
+            if found_team is None:
+                continue
+            for p in pair_lower[1:]:
+                if p not in found_team:
+                    return False
+        return True
+
+    # --- helper: 標籤分散分數（越低越好）---
+    def _tag_score(teams):
+        if not tag_balance:
+            return 0
+        score = 0
+        for team in teams:
+            tag_counts = {}
+            for p in team:
+                t = _current_player_tags.get(p, "")
+                if t:
+                    tag_counts[t] = tag_counts.get(t, 0) + 1
+            for count in tag_counts.values():
+                score += count - 1  # 同標籤同隊每多一人加1分
+        return score
+
+    best_teams = None
+    best_score = float('inf')
+
+    for _ in range(10000):
+        shuffled_players = players[:]
+        random.shuffle(shuffled_players)
+        teams = [shuffled_players[i:i + team_size] for i in range(0, total_players, team_size)]
+
+        if not _check_constraints(teams):
+            continue
+
+        if not tag_balance:
             result_teams = []
             for i, team in enumerate(teams):
                 result_teams.append({"name": f"第 {i+1} 隊", "players": team})
             return {"teams": result_teams}
-            
+
+        score = _tag_score(teams)
+        if score < best_score:
+            best_score = score
+            best_teams = [t[:] for t in teams]
+        if score == 0:
+            break
+
+    if best_teams:
+        result_teams = []
+        for i, team in enumerate(best_teams):
+            result_teams.append({"name": f"第 {i+1} 隊", "players": team})
+        return {"teams": result_teams}
+
     return {"teams": [], "error": "無法找到滿足所有條件的分隊方式，請放寬條件或稍微調整名單。"}
 
 def run_agent(user_message):
@@ -144,7 +212,8 @@ def run_agent(user_message):
                         players=function_args.get("players", []),
                         num_teams=function_args.get("num_teams"),
                         team_size=function_args.get("team_size"),
-                        disallowed_pairs=function_args.get("disallowed_pairs")
+                        disallowed_pairs=function_args.get("disallowed_pairs"),
+                        forced_together=function_args.get("forced_together"),
                     )
                     last_tool_result = function_result
                 
@@ -252,6 +321,10 @@ class CreateRoomRequest(BaseModel):
 class JoinRoomRequest(BaseModel):
     player_name: str
 
+class TagPlayerRequest(BaseModel):
+    player_name: str
+    tag: str
+
 class RoomSortRequest(BaseModel):
     user_message: str
 
@@ -287,13 +360,22 @@ async def join_room(room_id: str, request: JoinRoomRequest):
     success, error = room_manager.join_room(room_id, request.player_name)
     if not success:
         return {"status": "error", "message": error}
-    # 廣播房間狀態更新
     await room_manager.broadcast_room_state(room_id)
     room = room_manager.get_room(room_id)
     return {
         "status": "success",
         "data": room.to_dict()
     }
+
+
+@app.post("/api/rooms/{room_id}/tag")
+async def tag_player(room_id: str, request: TagPlayerRequest):
+    """主持人設定玩家標籤"""
+    ok = room_manager.set_player_tag(room_id, request.player_name, request.tag)
+    if not ok:
+        return {"status": "error", "message": "玩家不存在"}
+    await room_manager.broadcast_room_state(room_id)
+    return {"status": "success"}
 
 
 @app.post("/api/rooms/{room_id}/leave")
@@ -310,10 +392,18 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
     if not room:
         return {"status": "error", "message": "房間不存在"}
 
-    # 把房間內所有玩家名單注入到使用者訊息中
-    player_names = room.player_names()
+    # 把玩家名單與標籤注入到 AI prompt
+    global _current_player_tags
+    player_infos = []
+    _current_player_tags = {}
+    for p in room.players:
+        _current_player_tags[p.name] = p.tag
+        if p.tag:
+            player_infos.append(f"{p.name}({p.tag})")
+        else:
+            player_infos.append(p.name)
     augmented_message = (
-        f"目前房間內的玩家有：{', '.join(player_names)}。\n"
+        f"目前房間內的玩家有：{', '.join(player_infos)}。\n"
         f"請根據以下指令進行分隊：{request.user_message}"
     )
 

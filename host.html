@@ -300,32 +300,84 @@
             background: var(--gradient-2);
         }
 
-        .player-count {
+        .player-tag {
             font-size: 13px;
+            margin-left: 2px;
+        }
+
+        .tag-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 1.5px dashed rgba(255, 255, 255, 0.2);
+            background: transparent;
+            cursor: pointer;
+            font-size: 12px;
             color: var(--text-muted);
-            margin-bottom: 10px;
+            margin-left: 4px;
+            transition: all var(--transition-fast);
+            position: relative;
+            font-family: inherit;
         }
 
-        @keyframes popIn {
-            from {
-                opacity: 0;
-                transform: scale(0.8);
-            }
-
-            to {
-                opacity: 1;
-                transform: scale(1);
-            }
+        .tag-btn:hover {
+            border-color: var(--accent-2);
+            color: var(--accent-2);
         }
 
-        /* Input card */
-        .input-card {
-            background: var(--bg-card);
+        .tag-btn.has-tag {
+            border-style: solid;
+            border-color: rgba(255, 255, 255, 0.15);
+            font-size: 14px;
+        }
+
+        .tag-popup {
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-top: 6px;
+            background: rgba(30, 30, 60, 0.96);
             border: 1px solid var(--border-color);
-            border-radius: var(--radius-lg);
-            padding: 24px;
+            border-radius: var(--radius-md);
+            padding: 8px;
+            display: none;
+            gap: 4px;
+            flex-wrap: wrap;
+            width: 200px;
+            z-index: 50;
             backdrop-filter: blur(20px);
-            transition: border-color var(--transition-fast);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .tag-popup.visible {
+            display: flex;
+        }
+
+        .tag-popup button {
+            flex: 0 0 auto;
+            width: 32px;
+            height: 32px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            background: var(--bg-secondary);
+            cursor: pointer;
+            font-size: 16px;
+            transition: all var(--transition-fast);
+            font-family: inherit;
+        }
+
+        .tag-popup button:hover {
+            transform: scale(1.15);
+            border-color: var(--accent-2);
+        }
+
+        .tag-popup button.clear-btn {
+            font-size: 11px;
+            color: var(--text-muted);
         }
 
         .input-card:focus-within {
@@ -907,7 +959,10 @@
         <section class="section">
             <div class="section-label">AI 分隊指令</div>
             <div class="input-card">
-                <textarea id="userInput" rows="3" placeholder="輸入分隊規則，例如：分成三隊，但 Alice 不想跟 Bob 同隊…"></textarea>
+                <textarea id="userInput" rows="3" placeholder="輸入分隊規則，例如：
+• 2人一組
+• 分成三隊，但 Alex 和 Boris 不可同隊
+• 🔴標籤的人要盡量分開"></textarea>
             </div>
             <button class="btn-primary" id="submitBtn" onclick="sortTeams()">
                 <span id="btnText">開始分隊 ✨</span>
@@ -953,6 +1008,8 @@
     <script>
         // ===== STATE =====
         let teamsData = [];
+        let playersData = [];
+        const TAG_OPTIONS = ['🔴', '🔵', '🟢', '🟡', '⭐', '💎', '💜', '🦋'];
         let ws = null;
         let wsReconnectTimer = null;
         const params = new URLSearchParams(window.location.search);
@@ -1025,16 +1082,34 @@
         }
 
         function renderPlayers(players) {
+            playersData = players;
             const list = document.getElementById('playersList');
             list.innerHTML = '';
-            document.getElementById('playerCount').textContent = `${players.length} 人已加入`;
             players.forEach(p => {
                 const badge = document.createElement('div');
                 badge.className = 'player-badge' + (p.name === HOST_NAME ? ' host' : '');
+                badge.style.position = 'relative';
                 const avatar = document.createElement('div');
                 avatar.className = 'avatar';
                 avatar.textContent = p.name.charAt(0).toUpperCase();
                 badge.append(avatar, document.createTextNode(p.name));
+                // Tag display
+                if (p.tag) {
+                    const tagEl = document.createElement('span');
+                    tagEl.className = 'player-tag';
+                    tagEl.textContent = p.tag;
+                    badge.appendChild(tagEl);
+                }
+                // Tag button (host only changes tags)
+                const tagBtn = document.createElement('button');
+                tagBtn.className = 'tag-btn' + (p.tag ? ' has-tag' : '');
+                tagBtn.textContent = p.tag || '🏷️';
+                tagBtn.title = '設定標籤';
+                tagBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleTagPopup(p.name, tagBtn);
+                });
+                badge.appendChild(tagBtn);
                 if (p.name === HOST_NAME) {
                     const tag = document.createElement('span');
                     tag.style.cssText = 'font-size:10px;color:var(--accent-2);margin-left:4px;';
@@ -1043,9 +1118,9 @@
                 }
                 list.appendChild(badge);
             });
+            document.getElementById('playerCount').textContent = `${players.length} 人已加入`;
         }
 
-        // ===== SORT TEAMS =====
         async function sortTeams() {
             const input = document.getElementById('userInput').value.trim();
             if (!input) return showToast('請輸入分隊條件！');
@@ -1297,6 +1372,69 @@
             toast.textContent = msg;
             toast.classList.add('show');
             setTimeout(() => toast.classList.remove('show'), 2500);
+        }
+
+        // ===== TAG PICKER =====
+        let openPopup = null;
+
+        function toggleTagPopup(playerName, btnEl) {
+            // Close existing popup
+            if (openPopup) {
+                openPopup.remove();
+                openPopup = null;
+            }
+
+            const popup = document.createElement('div');
+            popup.className = 'tag-popup visible';
+
+            TAG_OPTIONS.forEach(tag => {
+                const btn = document.createElement('button');
+                btn.textContent = tag;
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    setPlayerTag(playerName, tag);
+                    popup.remove();
+                    openPopup = null;
+                });
+                popup.appendChild(btn);
+            });
+
+            // Clear button
+            const clearBtn = document.createElement('button');
+            clearBtn.className = 'clear-btn';
+            clearBtn.textContent = '✕';
+            clearBtn.title = '清除標籤';
+            clearBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setPlayerTag(playerName, '');
+                popup.remove();
+                openPopup = null;
+            });
+            popup.appendChild(clearBtn);
+
+            btnEl.appendChild(popup);
+            openPopup = popup;
+        }
+
+        // Close popup when clicking outside
+        document.addEventListener('click', () => {
+            if (openPopup) {
+                openPopup.remove();
+                openPopup = null;
+            }
+        });
+
+        async function setPlayerTag(playerName, tag) {
+            try {
+                await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/tag`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ player_name: playerName, tag: tag })
+                });
+            } catch (e) {
+                showToast('設定標籤失敗');
+                console.error(e);
+            }
         }
     </script>
 </body>

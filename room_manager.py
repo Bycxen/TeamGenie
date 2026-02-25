@@ -14,6 +14,7 @@ from fastapi import WebSocket
 @dataclass
 class Player:
     name: str
+    tag: str = ""  # host-assigned label (e.g. "🔴", "🔵", "⭐")
     joined_at: float = field(default_factory=time.time)
 
 
@@ -35,7 +36,7 @@ class Room:
         return {
             "room_id": self.room_id,
             "host_name": self.host_name,
-            "players": [{"name": p.name} for p in self.players],
+            "players": [{"name": p.name, "tag": p.tag} for p in self.players],
             "teams": self.teams_data or [],
             "match": self.match_data or [],
             "status": self.status,
@@ -112,11 +113,21 @@ class RoomManager:
         room = self.get_room(room_id)
         if not room:
             return False, "房間不存在"
-        # 檢查名稱是否重複
         if player_name in room.player_names():
             return False, "此名稱已被使用"
         room.players.append(Player(name=player_name))
         return True, ""
+
+    def set_player_tag(self, room_id: str, player_name: str, tag: str) -> bool:
+        """主持人設定玩家標籤"""
+        room = self.get_room(room_id)
+        if not room:
+            return False
+        for p in room.players:
+            if p.name == player_name:
+                p.tag = tag
+                return True
+        return False
 
     def leave_room(self, room_id: str, player_name: str):
         room = self.get_room(room_id)

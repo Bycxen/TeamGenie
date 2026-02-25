@@ -258,6 +258,11 @@
             background: var(--gradient-3);
         }
 
+        .player-tag {
+            font-size: 13px;
+            margin-left: 2px;
+        }
+
         .player-count {
             font-size: 13px;
             color: var(--text-muted);
@@ -758,6 +763,12 @@
                 avatar.className = 'avatar';
                 avatar.textContent = p.name.charAt(0).toUpperCase();
                 badge.append(avatar, document.createTextNode(p.name));
+                if (p.tag) {
+                    const tagEl = document.createElement('span');
+                    tagEl.className = 'player-tag';
+                    tagEl.textContent = p.tag;
+                    badge.appendChild(tagEl);
+                }
                 if (p.name === MY_NAME) {
                     const tag = document.createElement('span');
                     tag.style.cssText = 'font-size:10px;color:#00cec9;margin-left:4px;';
