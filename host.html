@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>主持人控制台 — AI 智能分隊助手</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-primary: #0a0a1a;
+            --bg-secondary: #12122a;
+            --bg-card: rgba(255, 255, 255, 0.04);
+            --bg-card-hover: rgba(255, 255, 255, 0.08);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --text-primary: #e8e8f0;
+            --text-secondary: rgba(232, 232, 240, 0.6);
+            --text-muted: rgba(232, 232, 240, 0.35);
+            --accent-1: #6c5ce7;
+            --accent-2: #a29bfe;
+            --gradient-1: linear-gradient(135deg, #6c5ce7, #a29bfe);
+            --gradient-2: linear-gradient(135deg, #fd79a8, #e17055);
+            --gradient-3: linear-gradient(135deg, #00cec9, #0984e3);
+            --gradient-4: linear-gradient(135deg, #fdcb6e, #e17055);
+            --gradient-5: linear-gradient(135deg, #55efc4, #00b894);
+            --gradient-6: linear-gradient(135deg, #fab1a0, #e17055);
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 20px;
+            --radius-xl: 28px;
+            --shadow-glow: 0 0 40px rgba(108, 92, 231, 0.15);
+            --transition-fast: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            --transition-smooth: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 24px 16px 60px;
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: -40%;
+            left: -20%;
+            width: 80%;
+            height: 80%;
+            background: radial-gradient(circle, rgba(108, 92, 231, 0.08) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            bottom: -30%;
+            right: -20%;
+            width: 70%;
+            height: 70%;
+            background: radial-gradient(circle, rgba(253, 121, 168, 0.06) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .app-container {
+            max-width: 900px;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Header */
+        .host-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 32px;
+        }
+
+        .host-header-left h1 {
+            font-size: 24px;
+            font-weight: 800;
+            background: var(--gradient-1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .host-header-left .room-code-display {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 6px;
+        }
+
+        .room-code {
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: var(--accent-2);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .copy-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            padding: 6px 12px;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+        }
+
+        .copy-btn:hover {
+            background: var(--bg-card-hover);
+            color: var(--text-primary);
+        }
+
+        .ws-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .ws-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #636e72;
+            transition: background 0.3s;
+        }
+
+        .ws-dot.connected {
+            background: #00b894;
+            box-shadow: 0 0 8px rgba(0, 184, 148, 0.5);
+        }
+
+        .ws-dot.reconnecting {
+            background: #fdcb6e;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1
+            }
+
+            50% {
+                opacity: 0.3
+            }
+        }
+
+        .back-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 14px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: color var(--transition-fast);
+        }
+
+        .back-btn:hover {
+            color: var(--text-primary);
+        }
+
+        /* Section */
+        .section {
+            margin-bottom: 28px;
+        }
+
+        .section-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        .section-label::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border-color);
+        }
+
+        /* Invite section */
+        .invite-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            backdrop-filter: blur(20px);
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .qr-wrapper {
+            background: white;
+            border-radius: var(--radius-md);
+            padding: 12px;
+            flex-shrink: 0;
+        }
+
+        .qr-wrapper img {
+            width: 140px;
+            height: 140px;
+            display: block;
+        }
+
+        .invite-info {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .invite-url {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            padding: 10px 14px;
+            font-size: 13px;
+            color: var(--accent-2);
+            word-break: break-all;
+            margin-bottom: 12px;
+            font-family: 'Courier New', monospace;
+        }
+
+        /* Player list */
+        .players-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            min-height: 40px;
+        }
+
+        .player-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 16px;
+            border-radius: 22px;
+            font-size: 14px;
+            font-weight: 500;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all var(--transition-fast);
+            animation: popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .player-badge .avatar {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: white;
+            background: var(--gradient-1);
+        }
+
+        .player-badge.host {
+            border-color: rgba(108, 92, 231, 0.3);
+        }
+
+        .player-badge.host .avatar {
+            background: var(--gradient-2);
+        }
+
+        .player-count {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+
+        @keyframes popIn {
+            from {
+                opacity: 0;
+                transform: scale(0.8);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        /* Input card */
+        .input-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            backdrop-filter: blur(20px);
+            transition: border-color var(--transition-fast);
+        }
+
+        .input-card:focus-within {
+            border-color: rgba(108, 92, 231, 0.4);
+            box-shadow: var(--shadow-glow);
+        }
+
+        .input-card textarea {
+            width: 100%;
+            background: transparent;
+            border: none;
+            outline: none;
+            resize: none;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 16px;
+            line-height: 1.6;
+            min-height: 80px;
+        }
+
+        .input-card textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 16px 28px;
+            background: var(--gradient-1);
+            border: none;
+            border-radius: var(--radius-md);
+            color: white;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+            margin-top: 16px;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(108, 92, 231, 0.4);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 10px 20px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+        }
+
+        .btn-secondary:hover {
+            background: var(--bg-card-hover);
+            color: var(--text-primary);
+        }
+
+        .btn-match {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: 100%;
+            padding: 18px 28px;
+            background: var(--gradient-2);
+            border: none;
+            border-radius: var(--radius-md);
+            color: white;
+            font-family: inherit;
+            font-size: 18px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+            opacity: 0.4;
+            pointer-events: none;
+        }
+
+        .btn-match.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .btn-match.active:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(253, 121, 168, 0.4);
+        }
+
+        .spinner {
+            width: 20px;
+            height: 20px;
+            border: 2.5px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            display: none;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Results */
+        .results-section {
+            display: none;
+            animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .results-section.visible {
+            display: block;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .ai-message {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 16px 20px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            line-height: 1.7;
+            color: var(--text-secondary);
+            backdrop-filter: blur(20px);
+        }
+
+        .ai-message .ai-label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--accent-2);
+            margin-bottom: 6px;
+        }
+
+        /* Teams grid */
+        .teams-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .team-card {
+            position: relative;
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            background: var(--bg-secondary);
+            border: 2px solid transparent;
+            transition: all var(--transition-smooth);
+            overflow: hidden;
+        }
+
+        .team-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+        }
+
+        .team-card[data-color="0"]::before {
+            background: var(--gradient-1);
+        }
+
+        .team-card[data-color="1"]::before {
+            background: var(--gradient-2);
+        }
+
+        .team-card[data-color="2"]::before {
+            background: var(--gradient-3);
+        }
+
+        .team-card[data-color="3"]::before {
+            background: var(--gradient-4);
+        }
+
+        .team-card[data-color="4"]::before {
+            background: var(--gradient-5);
+        }
+
+        .team-card[data-color="5"]::before {
+            background: var(--gradient-6);
+        }
+
+        .team-card.drag-over {
+            border-color: var(--accent-2);
+            background: rgba(108, 92, 231, 0.08);
+            transform: scale(1.02);
+        }
+
+        .team-card.selected {
+            border-color: rgba(253, 121, 168, 0.6);
+            box-shadow: 0 0 20px rgba(253, 121, 168, 0.15);
+        }
+
+        .team-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+
+        .team-name {
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .team-count {
+            font-size: 12px;
+            color: var(--text-muted);
+            background: rgba(255, 255, 255, 0.06);
+            padding: 3px 10px;
+            border-radius: 20px;
+        }
+
+        .team-checkbox {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            width: 22px;
+            height: 22px;
+            appearance: none;
+            -webkit-appearance: none;
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .team-checkbox:checked {
+            background: var(--gradient-2);
+            border-color: transparent;
+        }
+
+        .team-checkbox:checked::after {
+            content: '✓';
+            color: white;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        .players-area {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            min-height: 40px;
+        }
+
+        .player-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 22px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: grab;
+            user-select: none;
+            transition: all var(--transition-fast);
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .player-chip:hover {
+            background: rgba(255, 255, 255, 0.14);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        .player-chip:active,
+        .player-chip.dragging {
+            cursor: grabbing;
+            opacity: 0.5;
+            transform: scale(0.95);
+        }
+
+        .player-chip .avatar {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: white;
+        }
+
+        .team-card[data-color="0"] .avatar {
+            background: var(--gradient-1);
+        }
+
+        .team-card[data-color="1"] .avatar {
+            background: var(--gradient-2);
+        }
+
+        .team-card[data-color="2"] .avatar {
+            background: var(--gradient-3);
+        }
+
+        .team-card[data-color="3"] .avatar {
+            background: var(--gradient-4);
+        }
+
+        .team-card[data-color="4"] .avatar {
+            background: var(--gradient-5);
+        }
+
+        .team-card[data-color="5"] .avatar {
+            background: var(--gradient-6);
+        }
+
+        .actions-bar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .drag-hint {
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .selection-hint {
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 16px;
+        }
+
+        .selection-count {
+            font-weight: 700;
+            color: var(--accent-2);
+        }
+
+        /* Match bracket */
+        .match-section {
+            display: none;
+            animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .match-section.visible {
+            display: block;
+        }
+
+        .bracket-container {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 28px;
+            backdrop-filter: blur(20px);
+        }
+
+        .bracket-title {
+            text-align: center;
+            font-size: 20px;
+            font-weight: 800;
+            margin-bottom: 24px;
+            background: var(--gradient-2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .match-pair {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-bottom: 16px;
+            animation: fadeInMatch 0.4s ease forwards;
+            opacity: 0;
+        }
+
+        .match-pair:nth-child(2) {
+            animation-delay: 0.1s;
+        }
+
+        .match-pair:nth-child(3) {
+            animation-delay: 0.2s;
+        }
+
+        @keyframes fadeInMatch {
+            from {
+                opacity: 0;
+                transform: translateY(10px) scale(0.96);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        .match-team {
+            flex: 1;
+            max-width: 200px;
+            text-align: center;
+            padding: 14px 18px;
+            border-radius: var(--radius-md);
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        .match-team.left {
+            background: rgba(108, 92, 231, 0.12);
+            border: 1px solid rgba(108, 92, 231, 0.25);
+        }
+
+        .match-team.right {
+            background: rgba(253, 121, 168, 0.12);
+            border: 1px solid rgba(253, 121, 168, 0.25);
+        }
+
+        .match-vs {
+            font-weight: 800;
+            font-size: 18px;
+            color: var(--text-muted);
+            letter-spacing: 2px;
+        }
+
+        .match-team-name {
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .match-team-players {
+            font-size: 12px;
+            font-weight: 400;
+            color: var(--text-secondary);
+        }
+
+        .match-round-label {
+            text-align: center;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-muted);
+            margin: 20px 0 12px;
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(80px);
+            background: rgba(30, 30, 60, 0.95);
+            color: white;
+            padding: 14px 24px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            font-weight: 500;
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 100;
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: none;
+        }
+
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 16px 12px 40px;
+            }
+
+            .host-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .teams-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .invite-card {
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+            }
+
+            .match-team {
+                max-width: 140px;
+                padding: 10px 12px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- HEADER -->
+        <div class="host-header">
+            <div class="host-header-left">
+                <h1>⚡ 主持人控制台</h1>
+                <div class="room-code-display">
+                    <span class="room-code" id="roomCodeDisplay">------</span>
+                    <button class="copy-btn" onclick="copyInviteLink()">📋 複製連結</button>
+                </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+                <div class="ws-status">
+                    <div class="ws-dot" id="wsDot"></div>
+                    <span id="wsStatusText">連線中…</span>
+                </div>
+                <button class="back-btn" onclick="window.location.href='/'">← 回到大廳</button>
+            </div>
+        </div>
+
+        <!-- INVITE SECTION -->
+        <section class="section">
+            <div class="section-label">邀請連結 & QR Code</div>
+            <div class="invite-card">
+                <div class="qr-wrapper">
+                    <img id="qrImage" src="" alt="QR Code" style="width:140px;height:140px;background:#eee;">
+                </div>
+                <div class="invite-info">
+                    <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px;">掃描 QR Code 或分享以下連結：</div>
+                    <div class="invite-url" id="inviteUrl">載入中…</div>
+                    <button class="copy-btn" onclick="copyInviteLink()" style="margin-top:4px;">📋 複製邀請連結</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- PLAYERS SECTION -->
+        <section class="section">
+            <div class="section-label">已加入的玩家</div>
+            <div class="player-count" id="playerCount">0 人已加入</div>
+            <div class="players-list" id="playersList"></div>
+        </section>
+
+        <!-- AI INPUT SECTION -->
+        <section class="section">
+            <div class="section-label">AI 分隊指令</div>
+            <div class="input-card">
+                <textarea id="userInput" rows="3" placeholder="輸入分隊規則，例如：分成三隊，但 Alice 不想跟 Bob 同隊…"></textarea>
+            </div>
+            <button class="btn-primary" id="submitBtn" onclick="sortTeams()">
+                <span id="btnText">開始分隊 ✨</span>
+                <div class="spinner" id="spinner"></div>
+            </button>
+        </section>
+
+        <!-- RESULTS -->
+        <section class="section results-section" id="resultsSection">
+            <div class="section-label">分組結果</div>
+            <div class="ai-message" id="aiMessage">
+                <div class="ai-label">🤖 AI 回覆</div>
+                <div id="aiMessageText"></div>
+            </div>
+            <div class="drag-hint">💡 拖曳玩家名牌到其他隊伍即可微調分組（調整會即時同步給所有人）</div>
+            <div class="teams-grid" id="teamsGrid"></div>
+            <div class="actions-bar">
+                <button class="btn-secondary" onclick="reshuffleTeams()">🎲 隨機重組</button>
+            </div>
+
+            <div class="section-label" style="margin-top:12px;">選擇隊伍開始比賽</div>
+            <div class="selection-hint">
+                已選擇 <span class="selection-count" id="selectionCount">0</span> 隊（至少選 2 隊）
+            </div>
+            <button class="btn-match" id="startMatchBtn" onclick="startMatch()">開始比賽 🏆</button>
+        </section>
+
+        <!-- MATCH BRACKET -->
+        <section class="section match-section" id="matchSection">
+            <div class="section-label">⚔️ 對戰表</div>
+            <div class="bracket-container">
+                <div class="bracket-title">🏆 比賽對戰表</div>
+                <div id="bracketContent"></div>
+            </div>
+            <div class="actions-bar" style="margin-top:16px;">
+                <button class="btn-secondary" onclick="backToTeams()">← 返回調整隊伍</button>
+            </div>
+        </section>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // ===== STATE =====
+        let teamsData = [];
+        let ws = null;
+        let wsReconnectTimer = null;
+        const params = new URLSearchParams(window.location.search);
+        const ROOM_ID = params.get('room') || '';
+        const HOST_NAME = decodeURIComponent(params.get('name') || '');
+        const API_BASE = `${window.location.protocol}//${window.location.host}`;
+        const WS_BASE = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+
+        if (!ROOM_ID) {
+            window.location.href = '/';
+        }
+
+        // ===== INIT =====
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('roomCodeDisplay').textContent = ROOM_ID;
+            const base = `${window.location.protocol}//${window.location.host}`;
+            const inviteUrl = `${base}/join.html?room=${ROOM_ID}`;
+            document.getElementById('inviteUrl').textContent = inviteUrl;
+            document.getElementById('qrImage').src = `${API_BASE}/api/rooms/${ROOM_ID}/qrcode?base_url=${encodeURIComponent(base)}`;
+            connectWebSocket();
+            loadRoom();
+        });
+
+        // ===== WEBSOCKET =====
+        function connectWebSocket() {
+            if (ws && ws.readyState <= 1) return;
+            ws = new WebSocket(`${WS_BASE}/ws/room/${ROOM_ID}?name=${encodeURIComponent(HOST_NAME)}`);
+            ws.onopen = () => {
+                setWsStatus('connected');
+                if (wsReconnectTimer) { clearInterval(wsReconnectTimer); wsReconnectTimer = null; }
+            };
+            ws.onmessage = (event) => {
+                try {
+                    const msg = JSON.parse(event.data);
+                    if (msg.type === 'room_state') handleRoomState(msg.data);
+                } catch (e) { console.error('WS parse error', e); }
+            };
+            ws.onclose = () => {
+                setWsStatus('reconnecting');
+                if (!wsReconnectTimer) wsReconnectTimer = setInterval(connectWebSocket, 3000);
+            };
+            ws.onerror = () => ws.close();
+        }
+
+        function setWsStatus(status) {
+            const dot = document.getElementById('wsDot');
+            const text = document.getElementById('wsStatusText');
+            dot.className = 'ws-dot ' + status;
+            text.textContent = status === 'connected' ? '已連線' : '重新連線中…';
+        }
+
+        // ===== ROOM STATE HANDLER =====
+        function handleRoomState(data) {
+            renderPlayers(data.players);
+            if (data.teams && data.teams.length > 0) {
+                teamsData = data.teams;
+                showResults(data.ai_message || '分隊完成！');
+            }
+            if (data.match && data.match.length > 0) {
+                renderBracketFromData(data.match);
+            }
+        }
+
+        async function loadRoom() {
+            try {
+                const res = await fetch(`${API_BASE}/api/rooms/${ROOM_ID}`);
+                const data = await res.json();
+                if (data.status === 'success') handleRoomState(data.data);
+            } catch (e) { console.error(e); }
+        }
+
+        function renderPlayers(players) {
+            const list = document.getElementById('playersList');
+            list.innerHTML = '';
+            document.getElementById('playerCount').textContent = `${players.length} 人已加入`;
+            players.forEach(p => {
+                const badge = document.createElement('div');
+                badge.className = 'player-badge' + (p.name === HOST_NAME ? ' host' : '');
+                const avatar = document.createElement('div');
+                avatar.className = 'avatar';
+                avatar.textContent = p.name.charAt(0).toUpperCase();
+                badge.append(avatar, document.createTextNode(p.name));
+                if (p.name === HOST_NAME) {
+                    const tag = document.createElement('span');
+                    tag.style.cssText = 'font-size:10px;color:var(--accent-2);margin-left:4px;';
+                    tag.textContent = '(主持人)';
+                    badge.appendChild(tag);
+                }
+                list.appendChild(badge);
+            });
+        }
+
+        // ===== SORT TEAMS =====
+        async function sortTeams() {
+            const input = document.getElementById('userInput').value.trim();
+            if (!input) return showToast('請輸入分隊條件！');
+
+            const btn = document.getElementById('submitBtn');
+            const spinner = document.getElementById('spinner');
+            const btnText = document.getElementById('btnText');
+            btn.disabled = true;
+            spinner.style.display = 'block';
+            btnText.textContent = 'AI 思考中…';
+
+            try {
+                const res = await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/sort`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_message: input })
+                });
+                const data = await res.json();
+                if (data.status === 'success' && data.data.teams && data.data.teams.length > 0) {
+                    teamsData = data.data.teams;
+                    showResults(data.data.message || '分隊完成！');
+                } else if (data.status === 'success') {
+                    showToast('AI 無法解析出隊伍結構，請嘗試更明確的指令');
+                } else {
+                    showToast('發生錯誤：' + (data.message || '未知錯誤'));
+                }
+            } catch (e) {
+                showToast('伺服器連線失敗');
+                console.error(e);
+            } finally {
+                btn.disabled = false;
+                spinner.style.display = 'none';
+                btnText.textContent = '開始分隊 ✨';
+            }
+        }
+
+        // ===== SHOW RESULTS =====
+        function showResults(aiMsg) {
+            document.getElementById('aiMessageText').textContent = aiMsg;
+            renderTeamCards();
+            document.getElementById('resultsSection').classList.add('visible');
+            document.getElementById('matchSection').classList.remove('visible');
+            updateSelectionCount();
+            setTimeout(() => {
+                document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 100);
+        }
+
+        // ===== TEAM CARDS =====
+        function renderTeamCards() {
+            const grid = document.getElementById('teamsGrid');
+            grid.innerHTML = '';
+            teamsData.forEach((team, teamIdx) => {
+                const card = document.createElement('div');
+                card.className = 'team-card';
+                card.dataset.color = teamIdx % 6;
+                card.dataset.teamIndex = teamIdx;
+                card.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+                card.addEventListener('dragenter', e => { e.preventDefault(); card.classList.add('drag-over'); });
+                card.addEventListener('dragleave', e => { if (!card.contains(e.relatedTarget)) card.classList.remove('drag-over'); });
+                card.addEventListener('drop', e => { e.preventDefault(); card.classList.remove('drag-over'); handleDrop(teamIdx); });
+
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'team-checkbox';
+                checkbox.id = `team-check-${teamIdx}`;
+                checkbox.addEventListener('change', () => { card.classList.toggle('selected', checkbox.checked); updateSelectionCount(); });
+
+                const header = document.createElement('div');
+                header.className = 'team-header';
+                const name = document.createElement('div');
+                name.className = 'team-name';
+                name.textContent = team.name;
+                const count = document.createElement('div');
+                count.className = 'team-count';
+                count.textContent = `${team.players.length} 人`;
+                header.append(name, count);
+
+                const playersArea = document.createElement('div');
+                playersArea.className = 'players-area';
+                team.players.forEach(player => {
+                    const chip = document.createElement('div');
+                    chip.className = 'player-chip';
+                    chip.draggable = true;
+                    chip.dataset.player = player;
+                    chip.dataset.teamIndex = teamIdx;
+                    const av = document.createElement('div');
+                    av.className = 'avatar';
+                    av.textContent = player.charAt(0).toUpperCase();
+                    chip.append(av, document.createTextNode(player));
+                    chip.addEventListener('dragstart', e => {
+                        dragData = { player, fromTeamIndex: teamIdx };
+                        chip.classList.add('dragging');
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', '');
+                    });
+                    chip.addEventListener('dragend', () => {
+                        chip.classList.remove('dragging');
+                        document.querySelectorAll('.team-card.drag-over').forEach(c => c.classList.remove('drag-over'));
+                    });
+                    playersArea.appendChild(chip);
+                });
+                card.append(checkbox, header, playersArea);
+                grid.appendChild(card);
+            });
+        }
+
+        let dragData = null;
+
+        function handleDrop(toTeamIndex) {
+            if (!dragData || toTeamIndex === dragData.fromTeamIndex) return;
+            movePlayer(dragData.player, dragData.fromTeamIndex, toTeamIndex);
+            dragData = null;
+        }
+
+        async function movePlayer(playerName, fromIdx, toIdx) {
+            const from = teamsData[fromIdx];
+            const to = teamsData[toIdx];
+            const pIdx = from.players.indexOf(playerName);
+            if (pIdx === -1) return;
+            from.players.splice(pIdx, 1);
+            to.players.push(playerName);
+            renderTeamCards();
+            showToast(`${playerName} 已移至 ${to.name}`);
+            updateSelectionCount();
+            // Sync to server
+            try {
+                await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/update-teams`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ teams: teamsData })
+                });
+            } catch (e) { console.error(e); }
+        }
+
+        function reshuffleTeams() {
+            const allPlayers = teamsData.flatMap(t => t.players);
+            const numTeams = teamsData.length;
+            for (let i = allPlayers.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [allPlayers[i], allPlayers[j]] = [allPlayers[j], allPlayers[i]];
+            }
+            const teamSize = Math.ceil(allPlayers.length / numTeams);
+            for (let i = 0; i < numTeams; i++) {
+                teamsData[i].players = allPlayers.slice(i * teamSize, (i + 1) * teamSize);
+            }
+            renderTeamCards();
+            showToast('隊伍已隨機重組！');
+            updateSelectionCount();
+            // Sync
+            fetch(`${API_BASE}/api/rooms/${ROOM_ID}/update-teams`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ teams: teamsData })
+            }).catch(console.error);
+        }
+
+        // ===== MATCH =====
+        function updateSelectionCount() {
+            const count = document.querySelectorAll('.team-checkbox:checked').length;
+            document.getElementById('selectionCount').textContent = count;
+            const btn = document.getElementById('startMatchBtn');
+            btn.classList.toggle('active', count >= 2);
+        }
+
+        function startMatch() {
+            const checked = document.querySelectorAll('.team-checkbox:checked');
+            if (checked.length < 2) return showToast('請至少選擇 2 支隊伍！');
+            const selectedTeams = [];
+            checked.forEach(cb => {
+                const idx = parseInt(cb.id.split('-').pop());
+                selectedTeams.push(teamsData[idx]);
+            });
+            generateBracket(selectedTeams);
+        }
+
+        function generateBracket(teams) {
+            const shuffled = [...teams];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+            const matchData = [];
+            for (let i = 0; i < shuffled.length; i += 2) {
+                const pair = { left: shuffled[i] };
+                if (i + 1 < shuffled.length) pair.right = shuffled[i + 1];
+                matchData.push(pair);
+            }
+            renderBracketFromData(matchData);
+            document.getElementById('matchSection').classList.add('visible');
+            setTimeout(() => {
+                document.getElementById('matchSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 100);
+            // Sync match to server
+            fetch(`${API_BASE}/api/rooms/${ROOM_ID}/update-match`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ match: matchData })
+            }).catch(console.error);
+        }
+
+        function renderBracketFromData(matchData) {
+            const container = document.getElementById('bracketContent');
+            container.innerHTML = '';
+            const roundLabel = document.createElement('div');
+            roundLabel.className = 'match-round-label';
+            roundLabel.textContent = matchData.length <= 1 ? '🏟️ 決賽' : matchData.length <= 2 ? '🏟️ 第一輪' : '🏟️ 預選賽';
+            container.appendChild(roundLabel);
+
+            matchData.forEach(pair => {
+                const pairEl = document.createElement('div');
+                pairEl.className = 'match-pair';
+                const left = document.createElement('div');
+                left.className = 'match-team left';
+                left.innerHTML = `<div class="match-team-name">${pair.left.name}</div><div class="match-team-players">${pair.left.players.join(', ')}</div>`;
+                const vs = document.createElement('div');
+                vs.className = 'match-vs';
+                if (pair.right) {
+                    vs.textContent = 'VS';
+                    const right = document.createElement('div');
+                    right.className = 'match-team right';
+                    right.innerHTML = `<div class="match-team-name">${pair.right.name}</div><div class="match-team-players">${pair.right.players.join(', ')}</div>`;
+                    pairEl.append(left, vs, right);
+                } else {
+                    vs.textContent = '🎉';
+                    const right = document.createElement('div');
+                    right.className = 'match-team right';
+                    right.innerHTML = `<div class="match-team-name">輪空</div><div class="match-team-players">自動晉級</div>`;
+                    pairEl.append(left, vs, right);
+                }
+                container.appendChild(pairEl);
+            });
+            document.getElementById('matchSection').classList.add('visible');
+        }
+
+        function backToTeams() {
+            document.getElementById('matchSection').classList.remove('visible');
+            document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function copyInviteLink() {
+            const base = `${window.location.protocol}//${window.location.host}`;
+            const url = `${base}/join.html?room=${ROOM_ID}`;
+            navigator.clipboard.writeText(url).then(() => showToast('邀請連結已複製！')).catch(() => showToast('複製失敗'));
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2500);
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>加入房間 — AI 智能分隊助手</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-primary: #0a0a1a;
+            --bg-secondary: #12122a;
+            --bg-card: rgba(255, 255, 255, 0.04);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --text-primary: #e8e8f0;
+            --text-secondary: rgba(232, 232, 240, 0.6);
+            --text-muted: rgba(232, 232, 240, 0.35);
+            --accent-1: #6c5ce7;
+            --accent-2: #a29bfe;
+            --gradient-1: linear-gradient(135deg, #6c5ce7, #a29bfe);
+            --gradient-3: linear-gradient(135deg, #00cec9, #0984e3);
+            --radius-md: 14px;
+            --radius-lg: 20px;
+            --radius-xl: 28px;
+            --transition-fast: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 16px;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: -40%;
+            left: -20%;
+            width: 80%;
+            height: 80%;
+            background: radial-gradient(circle, rgba(0, 206, 201, 0.08) 0%, transparent 70%);
+            pointer-events: none;
+        }
+
+        .container {
+            max-width: 420px;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 36px;
+        }
+
+        .header .icon {
+            font-size: 56px;
+            margin-bottom: 12px;
+            display: block;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 800;
+            background: var(--gradient-3);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header .room-id {
+            font-size: 36px;
+            font-weight: 900;
+            letter-spacing: 8px;
+            color: var(--accent-2);
+            margin-top: 8px;
+        }
+
+        @keyframes float {
+
+            0%,
+            100% {
+                transform: translateY(0)
+            }
+
+            50% {
+                transform: translateY(-8px)
+            }
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 32px;
+            backdrop-filter: blur(20px);
+        }
+
+        label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 14px 18px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 16px;
+            outline: none;
+            transition: border-color var(--transition-fast);
+            margin-bottom: 20px;
+        }
+
+        input:focus {
+            border-color: rgba(0, 206, 201, 0.5);
+            box-shadow: 0 0 20px rgba(0, 206, 201, 0.1);
+        }
+
+        input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-join {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 16px;
+            background: var(--gradient-3);
+            border: none;
+            border-radius: var(--radius-md);
+            color: white;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+        }
+
+        .btn-join:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(0, 206, 201, 0.4);
+        }
+
+        .btn-join:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .error-msg {
+            color: #fd79a8;
+            font-size: 13px;
+            margin-bottom: 12px;
+            display: none;
+        }
+
+        .error-msg.visible {
+            display: block;
+        }
+
+        .spinner-small {
+            width: 18px;
+            height: 18px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            display: none;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .back-link {
+            display: block;
+            text-align: center;
+            margin-top: 20px;
+            color: var(--text-muted);
+            font-size: 13px;
+            text-decoration: none;
+            transition: color var(--transition-fast);
+        }
+
+        .back-link:hover {
+            color: var(--text-primary);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <span class="icon">🚀</span>
+            <h1>加入房間</h1>
+            <div class="room-id" id="roomIdDisplay"></div>
+        </div>
+        <div class="card">
+            <label>你的名稱</label>
+            <input type="text" id="playerName" placeholder="輸入你的名稱…" autofocus>
+            <div class="error-msg" id="errorMsg"></div>
+            <button class="btn-join" id="joinBtn" onclick="joinRoom()">
+                <span id="btnText">加入房間</span>
+                <div class="spinner-small" id="spinner"></div>
+            </button>
+        </div>
+        <a class="back-link" href="/">← 回到大廳</a>
+    </div>
+
+    <script>
+        const API_BASE = `${window.location.protocol}//${window.location.host}`;
+        const params = new URLSearchParams(window.location.search);
+        const ROOM_ID = (params.get('room') || '').toUpperCase();
+
+        if (!ROOM_ID) window.location.href = '/';
+        document.getElementById('roomIdDisplay').textContent = ROOM_ID;
+
+        document.getElementById('playerName').addEventListener('keyup', e => {
+            if (e.key === 'Enter') joinRoom();
+        });
+
+        async function joinRoom() {
+            const name = document.getElementById('playerName').value.trim();
+            if (!name) return showError('請輸入你的名稱');
+
+            setLoading(true);
+            try {
+                const res = await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/join`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ player_name: name })
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    window.location.href = `/participant.html?room=${ROOM_ID}&name=${encodeURIComponent(name)}`;
+                } else {
+                    showError(data.message || '加入失敗');
+                }
+            } catch (e) {
+                showError('伺服器連線失敗');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function showError(msg) {
+            const el = document.getElementById('errorMsg');
+            el.textContent = msg; el.classList.add('visible');
+        }
+        function setLoading(loading) {
+            document.getElementById('joinBtn').disabled = loading;
+            document.getElementById('spinner').style.display = loading ? 'block' : 'none';
+            document.getElementById('btnText').textContent = loading ? '加入中…' : '加入房間';
+        }
+    </script>
+</body>
+
+</html>

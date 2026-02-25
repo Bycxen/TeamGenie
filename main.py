@@ -1,18 +1,23 @@
 import json
 import re
+import io
+import math
+import random
 from openai import OpenAI
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from typing import Optional, List
+
+from room_manager import room_manager
 
 # 初始化 OpenAI 客戶端 (請確保你有設定 OPENAI_API_KEY 環境變數)
 client = OpenAI(
     base_url="https://api.groq.com/openai/v1",
     api_key="REDACTED"
 )
-
-import math
-import random
 
 tools = [
     {
@@ -72,14 +77,11 @@ def generate_balanced_teams(players, num_teams=None, team_size=None, disallowed_
     print(f"[後端執行] 限制條件: {disallowed_pairs}")
     
     for _ in range(10000):
-        # 複製一份名單進行洗牌以保護原始輸入
         shuffled_players = players[:]
         random.shuffle(shuffled_players)
         
-        # 進行分組
         teams = [shuffled_players[i:i + team_size] for i in range(0, total_players, team_size)]
         
-        # 檢查限制條件
         valid = True
         for team in teams:
             team_lower = [str(p).strip().lower() for p in team]
@@ -93,7 +95,6 @@ def generate_balanced_teams(players, num_teams=None, team_size=None, disallowed_
             if not valid:
                 break
                 
-        # 如果當前分組有效，就回傳結果
         if valid:
             result_teams = []
             for i, team in enumerate(teams):
@@ -103,7 +104,6 @@ def generate_balanced_teams(players, num_teams=None, team_size=None, disallowed_
     return {"teams": [], "error": "無法找到滿足所有條件的分隊方式，請放寬條件或稍微調整名單。"}
 
 def run_agent(user_message):
-    # 初始化對話歷史紀錄 (Agent 的短期記憶)
     system_prompt = (
         "你是一個專業的遊戲數據分析助理。請利用工具查詢玩家數據後再回答問題。\n"
         "重要：當你使用工具完成分隊後，請在回覆的最後附上結構化的 JSON 資料，"
@@ -117,25 +117,21 @@ def run_agent(user_message):
 
     print(f"使用者：{user_message}\n" + "-"*30)
 
-    last_tool_result = None  # 保留最後一次工具呼叫的結構化結果
+    last_tool_result = None
 
-    # 進入 Agent 思考與行動的迴圈
     while True:
-        # 1. 思考 (Thought)：把目前的對話紀錄與可用的工具交給 LLM
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile", # 使用輕量模型即可測試
+            model="llama-3.3-70b-versatile",
             messages=messages,
             tools=tools
         )
         
         response_message = response.choices[0].message
-        messages.append(response_message) # 把 LLM 的回覆存入記憶中
+        messages.append(response_message)
 
-        # 2. 判斷：LLM 是否決定呼叫工具？
         tool_calls = response_message.tool_calls
         
         if tool_calls:
-            # 3. 行動 (Action)：LLM 決定要使用工具
             for tool_call in tool_calls:
                 function_name = tool_call.function.name
                 function_args = json.loads(tool_call.function.arguments)
@@ -143,7 +139,6 @@ def run_agent(user_message):
                 print(f"[系統日誌] Agent 決定呼叫工具：{function_name}")
                 print(f"[系統日誌] 傳入參數：{function_args}")
                 
-                # 實際在 Python 中執行函數
                 if function_name == "generate_balanced_teams":
                     function_result = generate_balanced_teams(
                         players=function_args.get("players", []),
@@ -153,7 +148,6 @@ def run_agent(user_message):
                     )
                     last_tool_result = function_result
                 
-                # 4. 觀察 (Observation)：把函數執行的結果加回對話紀錄，讓 LLM 看見
                 messages.append({
                     "tool_call_id": tool_call.id,
                     "role": "tool",
@@ -161,34 +155,34 @@ def run_agent(user_message):
                     "content": json.dumps(function_result, ensure_ascii=False),
                 })
             
-            # 迴圈會繼續，LLM 會看到工具執行結果，並進行下一步思考
-            
         else:
-            # 如果沒有要呼叫工具，代表 LLM 已經得到足夠資訊，產出了最終回答
             return {
                 "content": response_message.content,
                 "teams_data": last_tool_result
             }
 
-# 測試執行
-# run_agent("幫我把 Alice, Bob, Charlie, Dave 分兩隊，但記得 Alice 拒絕跟 Bob 同隊")
+# ═══════════════════════════════════════════════════════
+# FastAPI 應用
+# ═══════════════════════════════════════════════════════
 
-# 初始化 FastAPI 應用
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 允許所有來源 (開發時方便，上線可設成你的網域)
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],  # 允許所有方法 (GET, POST, OPTIONS...)
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# 定義手機端傳過來的資料格式 (JSON)
+
+# ───────────────────────────────────────
+# 原有 API (保持向下相容)
+# ───────────────────────────────────────
+
 class SortTeamRequest(BaseModel):
     user_message: str
 
-# 建立一個 POST 路由，讓 APP 呼叫 (v1 保持相容)
 @app.post("/api/v1/sort-teams")
 async def api_sort_teams(request: SortTeamRequest):
     try:
@@ -219,7 +213,6 @@ def _extract_teams_json(text):
     return None
 
 
-# v2 API — 結構化 JSON 回傳，供新 UI 使用
 @app.post("/api/v2/sort-teams")
 async def api_sort_teams_v2(request: SortTeamRequest):
     try:
@@ -227,15 +220,12 @@ async def api_sort_teams_v2(request: SortTeamRequest):
         content = agent_result["content"] or ""
         teams_data = agent_result.get("teams_data")
 
-        # 優先使用工具直接回傳的結構化資料
         if teams_data and isinstance(teams_data, dict) and teams_data.get("teams"):
             teams = teams_data["teams"]
         else:
-            # 備用：嘗試從 LLM 回覆中解析 [TEAMS_JSON] 標記
             parsed = _extract_teams_json(content)
             teams = parsed["teams"] if parsed and "teams" in parsed else []
 
-        # 清理 content 中的 JSON 標記，只保留人類可讀的文字
         clean_content = re.sub(r'\[TEAMS_JSON\].*?\[/TEAMS_JSON\]', '', content, flags=re.DOTALL).strip()
 
         return {
@@ -250,3 +240,205 @@ async def api_sort_teams_v2(request: SortTeamRequest):
             "status": "error",
             "message": str(e)
         }
+
+
+# ───────────────────────────────────────
+# 房間 API (新增)
+# ───────────────────────────────────────
+
+class CreateRoomRequest(BaseModel):
+    host_name: str
+
+class JoinRoomRequest(BaseModel):
+    player_name: str
+
+class RoomSortRequest(BaseModel):
+    user_message: str
+
+class UpdateTeamsRequest(BaseModel):
+    teams: List[dict]
+
+class UpdateMatchRequest(BaseModel):
+    match: List[dict]
+
+
+@app.post("/api/rooms")
+async def create_room(request: CreateRoomRequest):
+    room = room_manager.create_room(request.host_name)
+    return {
+        "status": "success",
+        "data": room.to_dict()
+    }
+
+
+@app.get("/api/rooms/{room_id}")
+async def get_room(room_id: str):
+    room = room_manager.get_room(room_id)
+    if not room:
+        return {"status": "error", "message": "房間不存在"}
+    return {
+        "status": "success",
+        "data": room.to_dict()
+    }
+
+
+@app.post("/api/rooms/{room_id}/join")
+async def join_room(room_id: str, request: JoinRoomRequest):
+    success, error = room_manager.join_room(room_id, request.player_name)
+    if not success:
+        return {"status": "error", "message": error}
+    # 廣播房間狀態更新
+    await room_manager.broadcast_room_state(room_id)
+    room = room_manager.get_room(room_id)
+    return {
+        "status": "success",
+        "data": room.to_dict()
+    }
+
+
+@app.post("/api/rooms/{room_id}/leave")
+async def leave_room(room_id: str, request: JoinRoomRequest):
+    room_manager.leave_room(room_id, request.player_name)
+    await room_manager.broadcast_room_state(room_id)
+    return {"status": "success"}
+
+
+@app.post("/api/rooms/{room_id}/sort")
+async def sort_room_teams(room_id: str, request: RoomSortRequest):
+    """主持人使用自然語言觸發 AI 分隊"""
+    room = room_manager.get_room(room_id)
+    if not room:
+        return {"status": "error", "message": "房間不存在"}
+
+    # 把房間內所有玩家名單注入到使用者訊息中
+    player_names = room.player_names()
+    augmented_message = (
+        f"目前房間內的玩家有：{', '.join(player_names)}。\n"
+        f"請根據以下指令進行分隊：{request.user_message}"
+    )
+
+    try:
+        agent_result = run_agent(augmented_message)
+        content = agent_result["content"] or ""
+        teams_data = agent_result.get("teams_data")
+
+        if teams_data and isinstance(teams_data, dict) and teams_data.get("teams"):
+            teams = teams_data["teams"]
+        else:
+            parsed = _extract_teams_json(content)
+            teams = parsed["teams"] if parsed and "teams" in parsed else []
+
+        clean_content = re.sub(r'\[TEAMS_JSON\].*?\[/TEAMS_JSON\]', '', content, flags=re.DOTALL).strip()
+
+        # 更新房間狀態
+        room_manager.update_teams(room_id, teams, clean_content)
+        # 廣播給所有人
+        await room_manager.broadcast_room_state(room_id)
+
+        return {
+            "status": "success",
+            "data": {
+                "message": clean_content,
+                "teams": teams
+            }
+        }
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+@app.post("/api/rooms/{room_id}/update-teams")
+async def update_room_teams(room_id: str, request: UpdateTeamsRequest):
+    """主持人拖曳調整後同步隊伍"""
+    room = room_manager.get_room(room_id)
+    if not room:
+        return {"status": "error", "message": "房間不存在"}
+    room_manager.update_teams(room_id, request.teams, room.ai_message)
+    await room_manager.broadcast_room_state(room_id)
+    return {"status": "success"}
+
+
+@app.post("/api/rooms/{room_id}/update-match")
+async def update_room_match(room_id: str, request: UpdateMatchRequest):
+    """主持人開始比賽，更新對戰配對"""
+    room = room_manager.get_room(room_id)
+    if not room:
+        return {"status": "error", "message": "房間不存在"}
+    room_manager.update_match(room_id, request.match)
+    await room_manager.broadcast_room_state(room_id)
+    return {"status": "success"}
+
+
+@app.get("/api/rooms/{room_id}/qrcode")
+async def get_room_qrcode(room_id: str, base_url: str = ""):
+    """產生房間邀請 QR Code PNG 圖片"""
+    room = room_manager.get_room(room_id)
+    if not room:
+        return {"status": "error", "message": "房間不存在"}
+
+    try:
+        import qrcode
+        join_url = f"{base_url}/join.html?room={room_id}" if base_url else f"http://localhost:8000/join.html?room={room_id}"
+        img = qrcode.make(join_url)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="image/png")
+    except ImportError:
+        return {"status": "error", "message": "qrcode 套件未安裝"}
+
+
+# ───────────────────────────────────────
+# WebSocket 端點
+# ───────────────────────────────────────
+
+@app.websocket("/ws/room/{room_id}")
+async def websocket_room(websocket: WebSocket, room_id: str, name: str = ""):
+    room = room_manager.get_room(room_id)
+    if not room:
+        await websocket.close(code=4004, reason="房間不存在")
+        return
+
+    await room_manager.ws_manager.connect(room_id, name, websocket)
+
+    # 連線時立刻送出目前房間狀態
+    try:
+        await websocket.send_text(json.dumps({
+            "type": "room_state",
+            "data": room.to_dict()
+        }, ensure_ascii=False))
+    except Exception:
+        pass
+
+    try:
+        while True:
+            # 保持連線，接收客戶端心跳 ping
+            data = await websocket.receive_text()
+            # 可擴充：接收客戶端事件
+            if data == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        room_manager.ws_manager.disconnect(room_id, websocket)
+
+
+# ───────────────────────────────────────
+# 靜態檔案 & 頁面路由
+# ───────────────────────────────────────
+
+import os
+STATIC_DIR = os.path.dirname(os.path.abspath(__file__))
+
+@app.get("/")
+async def serve_index():
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+@app.get("/host.html")
+async def serve_host():
+    return FileResponse(os.path.join(STATIC_DIR, "host.html"))
+
+@app.get("/join.html")
+async def serve_join():
+    return FileResponse(os.path.join(STATIC_DIR, "join.html"))
+
+@app.get("/participant.html")
+async def serve_participant():
+    return FileResponse(os.path.join(STATIC_DIR, "participant.html"))

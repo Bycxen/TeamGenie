@@ -9,4 +9,7 @@ dependencies = [
     "openai>=2.21.0",
     "pydantic>=2.12.5",
     "uvicorn>=0.41.0",
+    "qrcode[pil]>=7.4",
+    "python-multipart>=0.0.6",
+    "websockets>=16.0",
 ]
