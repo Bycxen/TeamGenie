@@ -8,6 +8,7 @@
 - **FastAPI 後端**：提供高速、輕量化的 RESTful API + WebSocket 即時通訊。
 - **即時多人房間系統**：
   - 🏠 **建立房間** — 主持人建立房間，產生邀請連結 & QR Code
+  - 📋 **快速分享** — 主持人介面提供一鍵複製「房號」與「邀請連結」，方便分享
   - 🚀 **掃碼加入** — 參與者掃 QR Code 或點擊連結輸入名稱即可加入
   - 📡 **即時同步** — 主持人進行分隊、調整隊伍、開始比賽，所有人即時看到最新狀態
 - **標籤式配對系統** ✨ **NEW**：
@@ -31,6 +32,7 @@
 | `host.html` | 主持人控制台 — QR Code、玩家列表、AI 分隊指令、隊伍管理 |
 | `join.html` | 加入房間頁面 — 輸入名稱加入 |
 | `participant.html` | 參與者檢視 — 即時顯示分隊結果、個人隊伍、對戰表 |
+| `.env.example` | 環境變數範本（API Key、CORS 設定） |
 | `pyproject.toml` / `uv.lock` | 套件與相依性管理設定檔 |
 
 ## 🚀 快速開始
@@ -47,7 +49,33 @@ uv sync
 
 ### 2. API 金鑰設定
 
-專案中的 `main.py` 預設使用了 Groq API。若需要更換 API Key 或切換為 OpenAI，可直接在 `main.py` 中修改 `OpenAI(...)` 客戶端的初始化設定。
+專案使用環境變數管理 API 金鑰，避免硬編碼在程式碼中：
+
+```bash
+# 複製環境變數範本
+cp .env.example .env
+
+# 編輯 .env 檔，填入你的 Groq API Key
+# GROQ_API_KEY=gsk_your_actual_key_here
+```
+
+也可以直接設定環境變數：
+
+```bash
+# Linux / macOS
+export GROQ_API_KEY="gsk_your_key_here"
+
+# Windows PowerShell
+$env:GROQ_API_KEY = "gsk_your_key_here"
+```
+
+可用的環境變數：
+
+| 變數 | 必填 | 說明 |
+|------|------|------|
+| `GROQ_API_KEY` | ✅ | Groq API 存取金鑰 |
+| `OPENAI_BASE_URL` | ❌ | 自訂 LLM 端點（預設 Groq） |
+| `CORS_ORIGINS` | ❌ | 允許的跨域來源（逗號分隔，預設 `*`） |
 
 ### 3. 啟動 FastAPI 伺服器
 
@@ -91,12 +119,35 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 | `/api/rooms/{room_id}/qrcode` | GET | 取得 QR Code 圖片 |
 | `/ws/room/{room_id}` | WebSocket | 即時連線 |
 
+## 🛡️ 安全與架構特點
+
+- **API 金鑰安全**：所有機密資訊透過環境變數管理，不會寫入程式碼。
+- **XSS 防護**：所有使用者輸入均透過 `textContent` 插入 DOM，避免 `innerHTML` 注入攻擊。
+- **非阻塞架構**：AI 分隊運算透過 `asyncio.to_thread` 卸載到執行緒池，不會阻塞 FastAPI 事件迴圈。
+- **房間自動清理**：每小時自動清理超過 2 小時未活動的房間，避免記憶體洩漏。
+- **WebSocket 驗證**：連線時驗證玩家是否存在於房間中。
+- **剪貼簿相容**：複製功能優先使用 `navigator.clipboard`（HTTPS），在 HTTP/區網環境下自動 fallback 至 `execCommand`，確保手機和電腦均可正常複製。
+
 ## 🛠️ 開發與延伸說明
 
 - `generate_balanced_teams` 函數支援多種限制：`disallowed_pairs`（不可同隊）、`forced_together`（強制同隊）、`tag_balance`（標籤平衡分散）。最多重試 10,000 次尋找最佳分配。
+- LLM Agent 迴圈設有最多 **10 次迭代**上限，防止因 API 異常導致的無限循環。
 - 主持人可為玩家標記 🔴🔵🟢🟡⭐💎 等標籤，標籤資訊會自動注入 AI prompt。所有分隊規則透過自然語言輸入，AI 自動理解並執行。
-- WebSocket 使用 `ConnectionManager` 模式，每個房間維護獨立的連線池，斷線自動清理。
+- WebSocket 使用 `ConnectionManager` 模式，每個房間維護獨立的連線池，斷線自動清理。WebSocket 端點遵循協議規範，在驗證前先 `accept()` 再 `close()`。
+- 房間清理依 **最後活動時間**（`last_activity`）計算，而非建立時間，確保活躍房間不會被誤刪。
 - 若需調整 Agent 的系統提示詞，可修改 `main.py` 內的 `system_prompt`。
 
 > **💡 手機端連線測試注意事項**：
 > 確保手機與電腦在同一區域網路，並透過電腦的區網 IP 開啟頁面即可。QR Code 內的連結會自動使用正確的網址。
+
+## 📋 變更記錄
+
+### 2026-02-26 — 程式碼審查修正
+
+- **`main.py`** — 所有錯誤回應（join / tag / sort / update-teams / update-match / qrcode）現在回傳正確的 HTTP 4xx/5xx 狀態碼，而非 200 OK，讓前端能夠正確偵測錯誤。
+- **`main.py`** — QR Code 端點移除硬編碼的 `localhost:8000` 後備值；`base_url` 現為必填參數，回傳 400 Bad Request 若未提供。
+- **`main.py`** — WebSocket 初始狀態傳送失敗時記錄錯誤日誌，而非無聲吞掉例外。
+- **`room_manager.py`** — `join_room` 改為大小寫不區分的重複名稱檢查（"Alice" 與 "alice" 不再視為不同人），並去除名稱前後空白。
+- **`room_manager.py`** — 新增 `RoomConnectionManager.close_room()` 公開方法；`cleanup_stale_rooms` 改呼叫此方法，不再直接存取私有屬性 `_connections`。
+- **`index.html` / `join.html`** — 加入 `res.ok` 判斷，正確處理後端回傳的 HTTP 4xx 錯誤狀態。
+- **`host.html` / `participant.html`** — 比賽輪次標籤修正：1 場 → 決賽，2 場 → 準決賽，3 場以上 → 預選賽（原邏輯 `<= 2` 誤將 1 場也標為「第一輪」）。

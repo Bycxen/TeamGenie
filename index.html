@@ -503,7 +503,7 @@
                     body: JSON.stringify({ host_name: name })
                 });
                 const data = await res.json();
-                if (data.status === 'success') {
+                if (res.ok && data.status === 'success') {
                     const roomId = data.data.room_id;
                     window.location.href = `/host.html?room=${roomId}&name=${encodeURIComponent(name)}`;
                 } else {
@@ -530,7 +530,7 @@
                     body: JSON.stringify({ player_name: name })
                 });
                 const data = await res.json();
-                if (data.status === 'success') {
+                if (res.ok && data.status === 'success') {
                     window.location.href = `/participant.html?room=${code}&name=${encodeURIComponent(name)}`;
                 } else {
                     showError('join', data.message || '加入失敗');

@@ -27,6 +27,7 @@ class Room:
     match_data: Optional[List[dict]] = None
     status: str = "waiting"              # waiting | teams_ready | match_started
     created_at: float = field(default_factory=time.time)
+    last_activity: float = field(default_factory=time.time)
     ai_message: str = ""
 
     def player_names(self) -> List[str]:
@@ -52,12 +53,14 @@ class RoomConnectionManager:
         self._connections: Dict[str, List[tuple[str, WebSocket]]] = {}
 
     async def connect(self, room_id: str, player_name: str, websocket: WebSocket):
-        await websocket.accept()
+        """Register an already-accepted WebSocket connection."""
+        room_id = room_id.upper()
         if room_id not in self._connections:
             self._connections[room_id] = []
         self._connections[room_id].append((player_name, websocket))
 
     def disconnect(self, room_id: str, websocket: WebSocket):
+        room_id = room_id.upper()
         if room_id in self._connections:
             self._connections[room_id] = [
                 (name, ws) for name, ws in self._connections[room_id] if ws is not websocket
@@ -65,8 +68,14 @@ class RoomConnectionManager:
             if not self._connections[room_id]:
                 del self._connections[room_id]
 
+    def close_room(self, room_id: str):
+        """Remove all tracked connections for a room (used when a room is deleted)."""
+        room_id = room_id.upper()
+        self._connections.pop(room_id, None)
+
     async def broadcast_json(self, room_id: str, data: dict):
         """向房間內所有人廣播 JSON 訊息"""
+        room_id = room_id.upper()
         if room_id not in self._connections:
             return
         message = json.dumps(data, ensure_ascii=False)
@@ -113,9 +122,12 @@ class RoomManager:
         room = self.get_room(room_id)
         if not room:
             return False, "房間不存在"
-        if player_name in room.player_names():
+        # Case-insensitive check to prevent near-duplicate names
+        player_name_lower = player_name.strip().lower()
+        if any(p.name.strip().lower() == player_name_lower for p in room.players):
             return False, "此名稱已被使用"
-        room.players.append(Player(name=player_name))
+        room.players.append(Player(name=player_name.strip()))
+        room.last_activity = time.time()
         return True, ""
 
     def set_player_tag(self, room_id: str, player_name: str, tag: str) -> bool:
@@ -140,12 +152,27 @@ class RoomManager:
             room.teams_data = teams_data
             room.status = "teams_ready"
             room.ai_message = ai_message
+            room.last_activity = time.time()
 
     def update_match(self, room_id: str, match_data: list):
         room = self.get_room(room_id)
         if room:
             room.match_data = match_data
             room.status = "match_started"
+            room.last_activity = time.time()
+
+    def cleanup_stale_rooms(self, max_age_seconds: int = 7200):
+        """清理超過指定時間未活動的房間（依最後活動時間計算）"""
+        now = time.time()
+        to_delete = [
+            rid for rid, room in self.rooms.items()
+            if now - room.last_activity > max_age_seconds
+        ]
+        for rid in to_delete:
+            del self.rooms[rid]
+            self.ws_manager.close_room(rid)
+        if to_delete:
+            print(f"[清理] 已清理 {len(to_delete)} 個過期房間: {to_delete}")
 
     async def broadcast_room_state(self, room_id: str):
         """廣播完整房間狀態給所有連線"""

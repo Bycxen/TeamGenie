@@ -11,3 +11,6 @@ wheels/
 
 # Claude Agent
 .agent
+
+# Environment secrets
+.env

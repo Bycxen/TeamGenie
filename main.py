@@ -1,22 +1,34 @@
+import asyncio
 import json
+import os
 import re
 import io
 import math
 import random
-from openai import OpenAI
+from contextlib import asynccontextmanager
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
+from fastapi import status as http_status
+from openai import OpenAI
 from pydantic import BaseModel
 from typing import Optional, List
 
 from room_manager import room_manager
 
-# 初始化 OpenAI 客戶端 (請確保你有設定 OPENAI_API_KEY 環境變數)
+# 初始化 OpenAI 客戶端（需要設定 GROQ_API_KEY 環境變數）
+_api_key = os.environ.get("GROQ_API_KEY")
+if not _api_key:
+    raise EnvironmentError(
+        "GROQ_API_KEY 環境變數未設定。請在 .env 檔案或系統環境中加入 GROQ_API_KEY=<your_key>"
+    )
 client = OpenAI(
-    base_url="https://api.groq.com/openai/v1",
-    api_key="REDACTED"
+    base_url=os.environ.get("OPENAI_BASE_URL", "https://api.groq.com/openai/v1"),
+    api_key=_api_key,
 )
 
 tools = [
@@ -64,17 +76,18 @@ tools = [
     }
 ]
 
-# 全域暫存：每次 sort 時由 endpoint 注入，供 generate_balanced_teams 使用
-_current_player_tags: dict = {}
+
 
 
 def generate_balanced_teams(players, num_teams=None, team_size=None,
                             disallowed_pairs=None, forced_together=None,
-                            tag_balance=False):
+                            tag_balance=False, player_tags=None):
     if disallowed_pairs is None:
         disallowed_pairs = []
     if forced_together is None:
         forced_together = []
+    if player_tags is None:
+        player_tags = {}
 
     total_players = len(players)
     if total_players == 0:
@@ -113,9 +126,9 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
             # 找出第一個成員所在的隊伍
             found_team = None
             for team in teams:
-                team_lower = [str(p).strip().lower() for p in team]
-                if pair_lower[0] in team_lower:
-                    found_team = team_lower
+                t_lower = [str(p).strip().lower() for p in team]  # renamed to avoid shadowing outer team_lower
+                if pair_lower[0] in t_lower:
+                    found_team = t_lower
                     break
             if found_team is None:
                 continue
@@ -132,7 +145,7 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
         for team in teams:
             tag_counts = {}
             for p in team:
-                t = _current_player_tags.get(p, "")
+                t = player_tags.get(p, "")
                 if t:
                     tag_counts[t] = tag_counts.get(t, 0) + 1
             for count in tag_counts.values():
@@ -171,7 +184,7 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
 
     return {"teams": [], "error": "無法找到滿足所有條件的分隊方式，請放寬條件或稍微調整名單。"}
 
-def run_agent(user_message):
+def run_agent(user_message, player_tags=None):
     system_prompt = (
         "你是一個專業的遊戲數據分析助理。請利用工具查詢玩家數據後再回答問題。\n"
         "重要：當你使用工具完成分隊後，請在回覆的最後附上結構化的 JSON 資料，"
@@ -186,27 +199,28 @@ def run_agent(user_message):
     print(f"使用者：{user_message}\n" + "-"*30)
 
     last_tool_result = None
+    MAX_ITERATIONS = 10  # Guard against infinite loops
 
-    while True:
+    for _ in range(MAX_ITERATIONS):
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=messages,
             tools=tools
         )
-        
+
         response_message = response.choices[0].message
         messages.append(response_message)
 
         tool_calls = response_message.tool_calls
-        
+
         if tool_calls:
             for tool_call in tool_calls:
                 function_name = tool_call.function.name
                 function_args = json.loads(tool_call.function.arguments)
-                
+
                 print(f"[系統日誌] Agent 決定呼叫工具：{function_name}")
                 print(f"[系統日誌] 傳入參數：{function_args}")
-                
+
                 if function_name == "generate_balanced_teams":
                     function_result = generate_balanced_teams(
                         players=function_args.get("players", []),
@@ -214,31 +228,55 @@ def run_agent(user_message):
                         team_size=function_args.get("team_size"),
                         disallowed_pairs=function_args.get("disallowed_pairs"),
                         forced_together=function_args.get("forced_together"),
+                        tag_balance=bool(player_tags),
+                        player_tags=player_tags,
                     )
                     last_tool_result = function_result
-                
+                else:
+                    function_result = {"error": f"未知的工具：{function_name}"}
+
                 messages.append({
                     "tool_call_id": tool_call.id,
                     "role": "tool",
                     "name": function_name,
                     "content": json.dumps(function_result, ensure_ascii=False),
                 })
-            
+
         else:
             return {
-                "content": response_message.content,
-                "teams_data": last_tool_result
+                "content": response_message.content or "",
+                "teams_data": last_tool_result,
             }
+
+    # Fallback if MAX_ITERATIONS reached
+    return {
+        "content": "AI 回應超過最大迭代次數，請重試。",
+        "teams_data": last_tool_result,
+    }
 
 # ═══════════════════════════════════════════════════════
 # FastAPI 應用
 # ═══════════════════════════════════════════════════════
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 定期清理過期房間（每小時清理超過 2 小時未活動的房間）
+    task = asyncio.create_task(_periodic_room_cleanup())
+    yield
+    task.cancel()
+
+
+async def _periodic_room_cleanup():
+    while True:
+        await asyncio.sleep(3600)
+        room_manager.cleanup_stale_rooms()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -255,7 +293,7 @@ class SortTeamRequest(BaseModel):
 @app.post("/api/v1/sort-teams")
 async def api_sort_teams(request: SortTeamRequest):
     try:
-        agent_result = run_agent(request.user_message)
+        agent_result = await asyncio.to_thread(run_agent, request.user_message)
         return {
             "status": "success",
             "data": {
@@ -263,10 +301,10 @@ async def api_sort_teams(request: SortTeamRequest):
             }
         }
     except Exception as e:
-        return {
-            "status": "error",
-            "message": str(e)
-        }
+        return JSONResponse(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"status": "error", "message": str(e)},
+        )
 
 
 def _extract_teams_json(text):
@@ -285,8 +323,8 @@ def _extract_teams_json(text):
 @app.post("/api/v2/sort-teams")
 async def api_sort_teams_v2(request: SortTeamRequest):
     try:
-        agent_result = run_agent(request.user_message)
-        content = agent_result["content"] or ""
+        agent_result = await asyncio.to_thread(run_agent, request.user_message)
+        content = agent_result["content"]
         teams_data = agent_result.get("teams_data")
 
         if teams_data and isinstance(teams_data, dict) and teams_data.get("teams"):
@@ -305,10 +343,10 @@ async def api_sort_teams_v2(request: SortTeamRequest):
             }
         }
     except Exception as e:
-        return {
-            "status": "error",
-            "message": str(e)
-        }
+        return JSONResponse(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"status": "error", "message": str(e)},
+        )
 
 
 # ───────────────────────────────────────
@@ -348,7 +386,10 @@ async def create_room(request: CreateRoomRequest):
 async def get_room(room_id: str):
     room = room_manager.get_room(room_id)
     if not room:
-        return {"status": "error", "message": "房間不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "房間不存在"},
+        )
     return {
         "status": "success",
         "data": room.to_dict()
@@ -359,7 +400,11 @@ async def get_room(room_id: str):
 async def join_room(room_id: str, request: JoinRoomRequest):
     success, error = room_manager.join_room(room_id, request.player_name)
     if not success:
-        return {"status": "error", "message": error}
+        status_code = http_status.HTTP_404_NOT_FOUND if "不存在" in error else http_status.HTTP_400_BAD_REQUEST
+        return JSONResponse(
+            status_code=status_code,
+            content={"status": "error", "message": error},
+        )
     await room_manager.broadcast_room_state(room_id)
     room = room_manager.get_room(room_id)
     return {
@@ -373,7 +418,10 @@ async def tag_player(room_id: str, request: TagPlayerRequest):
     """主持人設定玩家標籤"""
     ok = room_manager.set_player_tag(room_id, request.player_name, request.tag)
     if not ok:
-        return {"status": "error", "message": "玩家不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "玩家不存在"},
+        )
     await room_manager.broadcast_room_state(room_id)
     return {"status": "success"}
 
@@ -390,14 +438,16 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
     """主持人使用自然語言觸發 AI 分隊"""
     room = room_manager.get_room(room_id)
     if not room:
-        return {"status": "error", "message": "房間不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "房間不存在"},
+        )
 
     # 把玩家名單與標籤注入到 AI prompt
-    global _current_player_tags
     player_infos = []
-    _current_player_tags = {}
+    player_tags = {}
     for p in room.players:
-        _current_player_tags[p.name] = p.tag
+        player_tags[p.name] = p.tag
         if p.tag:
             player_infos.append(f"{p.name}({p.tag})")
         else:
@@ -408,7 +458,7 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
     )
 
     try:
-        agent_result = run_agent(augmented_message)
+        agent_result = await asyncio.to_thread(run_agent, augmented_message, player_tags)
         content = agent_result["content"] or ""
         teams_data = agent_result.get("teams_data")
 
@@ -433,7 +483,10 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
             }
         }
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        return JSONResponse(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"status": "error", "message": str(e)},
+        )
 
 
 @app.post("/api/rooms/{room_id}/update-teams")
@@ -441,7 +494,10 @@ async def update_room_teams(room_id: str, request: UpdateTeamsRequest):
     """主持人拖曳調整後同步隊伍"""
     room = room_manager.get_room(room_id)
     if not room:
-        return {"status": "error", "message": "房間不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "房間不存在"},
+        )
     room_manager.update_teams(room_id, request.teams, room.ai_message)
     await room_manager.broadcast_room_state(room_id)
     return {"status": "success"}
@@ -452,7 +508,10 @@ async def update_room_match(room_id: str, request: UpdateMatchRequest):
     """主持人開始比賽，更新對戰配對"""
     room = room_manager.get_room(room_id)
     if not room:
-        return {"status": "error", "message": "房間不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "房間不存在"},
+        )
     room_manager.update_match(room_id, request.match)
     await room_manager.broadcast_room_state(room_id)
     return {"status": "success"}
@@ -463,18 +522,30 @@ async def get_room_qrcode(room_id: str, base_url: str = ""):
     """產生房間邀請 QR Code PNG 圖片"""
     room = room_manager.get_room(room_id)
     if not room:
-        return {"status": "error", "message": "房間不存在"}
+        return JSONResponse(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            content={"status": "error", "message": "房間不存在"},
+        )
+
+    if not base_url:
+        return JSONResponse(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            content={"status": "error", "message": "base_url 參數為必填"},
+        )
 
     try:
         import qrcode
-        join_url = f"{base_url}/join.html?room={room_id}" if base_url else f"http://localhost:8000/join.html?room={room_id}"
+        join_url = f"{base_url}/join.html?room={room_id}"
         img = qrcode.make(join_url)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         buf.seek(0)
         return StreamingResponse(buf, media_type="image/png")
     except ImportError:
-        return {"status": "error", "message": "qrcode 套件未安裝"}
+        return JSONResponse(
+            status_code=http_status.HTTP_501_NOT_IMPLEMENTED,
+            content={"status": "error", "message": "qrcode 套件未安裝"},
+        )
 
 
 # ───────────────────────────────────────
@@ -483,9 +554,17 @@ async def get_room_qrcode(room_id: str, base_url: str = ""):
 
 @app.websocket("/ws/room/{room_id}")
 async def websocket_room(websocket: WebSocket, room_id: str, name: str = ""):
+    # Must accept() before we can close() with a code — WebSocket protocol requirement
+    await websocket.accept()
+
     room = room_manager.get_room(room_id)
     if not room:
         await websocket.close(code=4004, reason="房間不存在")
+        return
+
+    # 驗證玩家是否存在於房間中
+    if name and name not in room.player_names():
+        await websocket.close(code=4003, reason="未加入此房間")
         return
 
     await room_manager.ws_manager.connect(room_id, name, websocket)
@@ -496,8 +575,8 @@ async def websocket_room(websocket: WebSocket, room_id: str, name: str = ""):
             "type": "room_state",
             "data": room.to_dict()
         }, ensure_ascii=False))
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[WS] 初始狀態傳送失敗 room={room_id} name={name}: {e}")
 
     try:
         while True:
@@ -514,7 +593,6 @@ async def websocket_room(websocket: WebSocket, room_id: str, name: str = ""):
 # 靜態檔案 & 頁面路由
 # ───────────────────────────────────────
 
-import os
 STATIC_DIR = os.path.dirname(os.path.abspath(__file__))
 
 @app.get("/")

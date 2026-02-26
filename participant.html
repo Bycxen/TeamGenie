@@ -102,6 +102,7 @@
             background: var(--gradient-3);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
 
         .page-header-left .meta {
@@ -347,11 +348,10 @@
 
         /* Teams grid */
         .teams-grid {
-            display: grid;
+            display: none;
             grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
             gap: 16px;
             margin-bottom: 24px;
-            display: none;
         }
 
         .teams-grid.visible {
@@ -513,6 +513,7 @@
             background: var(--gradient-2);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
 
         .match-pair {
@@ -832,33 +833,40 @@
             banner.classList.remove('visible');
         }
 
+        function buildMatchTeamEl(className, teamName, playersText) {
+            const el = document.createElement('div');
+            el.className = className;
+            const nameDiv = document.createElement('div');
+            nameDiv.className = 'match-team-name';
+            nameDiv.textContent = teamName;
+            const playersDiv = document.createElement('div');
+            playersDiv.className = 'match-team-players';
+            playersDiv.textContent = playersText;
+            el.append(nameDiv, playersDiv);
+            return el;
+        }
+
         function renderMatch(matchData) {
             const container = document.getElementById('bracketContent');
             container.innerHTML = '';
             const roundLabel = document.createElement('div');
             roundLabel.className = 'match-round-label';
-            roundLabel.textContent = matchData.length <= 1 ? '🏟️ 決賽' : matchData.length <= 2 ? '🏟️ 第一輪' : '🏟️ 預選賽';
+            roundLabel.textContent = matchData.length === 1 ? '🏟️ 決賽' : matchData.length === 2 ? '🏟️ 準決賽' : '🏟️ 預選賽';
             container.appendChild(roundLabel);
 
             matchData.forEach(pair => {
                 const pairEl = document.createElement('div');
                 pairEl.className = 'match-pair';
-                const left = document.createElement('div');
-                left.className = 'match-team left';
-                left.innerHTML = `<div class="match-team-name">${pair.left.name}</div><div class="match-team-players">${pair.left.players.join(', ')}</div>`;
+                const left = buildMatchTeamEl('match-team left', pair.left.name, pair.left.players.join(', '));
                 const vs = document.createElement('div');
                 vs.className = 'match-vs';
                 if (pair.right) {
                     vs.textContent = 'VS';
-                    const right = document.createElement('div');
-                    right.className = 'match-team right';
-                    right.innerHTML = `<div class="match-team-name">${pair.right.name}</div><div class="match-team-players">${pair.right.players.join(', ')}</div>`;
+                    const right = buildMatchTeamEl('match-team right', pair.right.name, pair.right.players.join(', '));
                     pairEl.append(left, vs, right);
                 } else {
                     vs.textContent = '🎉';
-                    const right = document.createElement('div');
-                    right.className = 'match-team right';
-                    right.innerHTML = `<div class="match-team-name">輪空</div><div class="match-team-players">自動晉級</div>`;
+                    const right = buildMatchTeamEl('match-team right', '輪空', '自動晉級');
                     pairEl.append(left, vs, right);
                 }
                 container.appendChild(pairEl);

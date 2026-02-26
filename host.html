@@ -104,6 +104,7 @@
             background: var(--gradient-1);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
 
         .host-header-left .room-code-display {
@@ -212,6 +213,12 @@
             flex: 1;
             height: 1px;
             background: var(--border-color);
+        }
+
+        .player-count {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 10px;
         }
 
         /* Invite section */
@@ -378,6 +385,15 @@
         .tag-popup button.clear-btn {
             font-size: 11px;
             color: var(--text-muted);
+        }
+
+        .input-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            backdrop-filter: blur(20px);
+            transition: all var(--transition-smooth);
         }
 
         .input-card:focus-within {
@@ -781,6 +797,7 @@
             background: var(--gradient-2);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
 
         .match-pair {
@@ -921,7 +938,7 @@
                 <h1>⚡ 主持人控制台</h1>
                 <div class="room-code-display">
                     <span class="room-code" id="roomCodeDisplay">------</span>
-                    <button class="copy-btn" onclick="copyInviteLink()">📋 複製連結</button>
+                    <button class="copy-btn" onclick="copyRoomCode()">📋 複製房號</button>
                 </div>
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
@@ -1322,33 +1339,40 @@
             }).catch(console.error);
         }
 
+        function buildMatchTeamEl(className, teamName, playersText) {
+            const el = document.createElement('div');
+            el.className = className;
+            const nameDiv = document.createElement('div');
+            nameDiv.className = 'match-team-name';
+            nameDiv.textContent = teamName;
+            const playersDiv = document.createElement('div');
+            playersDiv.className = 'match-team-players';
+            playersDiv.textContent = playersText;
+            el.append(nameDiv, playersDiv);
+            return el;
+        }
+
         function renderBracketFromData(matchData) {
             const container = document.getElementById('bracketContent');
             container.innerHTML = '';
             const roundLabel = document.createElement('div');
             roundLabel.className = 'match-round-label';
-            roundLabel.textContent = matchData.length <= 1 ? '🏟️ 決賽' : matchData.length <= 2 ? '🏟️ 第一輪' : '🏟️ 預選賽';
+            roundLabel.textContent = matchData.length === 1 ? '🏟️ 決賽' : matchData.length === 2 ? '🏟️ 準決賽' : '🏟️ 預選賽';
             container.appendChild(roundLabel);
 
             matchData.forEach(pair => {
                 const pairEl = document.createElement('div');
                 pairEl.className = 'match-pair';
-                const left = document.createElement('div');
-                left.className = 'match-team left';
-                left.innerHTML = `<div class="match-team-name">${pair.left.name}</div><div class="match-team-players">${pair.left.players.join(', ')}</div>`;
+                const left = buildMatchTeamEl('match-team left', pair.left.name, pair.left.players.join(', '));
                 const vs = document.createElement('div');
                 vs.className = 'match-vs';
                 if (pair.right) {
                     vs.textContent = 'VS';
-                    const right = document.createElement('div');
-                    right.className = 'match-team right';
-                    right.innerHTML = `<div class="match-team-name">${pair.right.name}</div><div class="match-team-players">${pair.right.players.join(', ')}</div>`;
+                    const right = buildMatchTeamEl('match-team right', pair.right.name, pair.right.players.join(', '));
                     pairEl.append(left, vs, right);
                 } else {
                     vs.textContent = '🎉';
-                    const right = document.createElement('div');
-                    right.className = 'match-team right';
-                    right.innerHTML = `<div class="match-team-name">輪空</div><div class="match-team-players">自動晉級</div>`;
+                    const right = buildMatchTeamEl('match-team right', '輪空', '自動晉級');
                     pairEl.append(left, vs, right);
                 }
                 container.appendChild(pairEl);
@@ -1361,10 +1385,39 @@
             document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
+        function copyToClipboard(text, successMsg) {
+            // navigator.clipboard only works in secure contexts (HTTPS / localhost).
+            // Fall back to execCommand for plain HTTP / LAN access.
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => showToast(successMsg))
+                    .catch(() => showToast('複製失敗'));
+            } else {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.focus();
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    showToast(successMsg);
+                } catch (e) {
+                    showToast('複製失敗，請手動複製');
+                }
+            }
+        }
+
         function copyInviteLink() {
             const base = `${window.location.protocol}//${window.location.host}`;
             const url = `${base}/join.html?room=${ROOM_ID}`;
-            navigator.clipboard.writeText(url).then(() => showToast('邀請連結已複製！')).catch(() => showToast('複製失敗'));
+            copyToClipboard(url, '邀請連結已複製！');
+        }
+
+        function copyRoomCode() {
+            copyToClipboard(ROOM_ID, '房號已複製！');
         }
 
         function showToast(msg) {

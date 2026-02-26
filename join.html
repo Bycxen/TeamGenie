@@ -85,6 +85,7 @@
             background: var(--gradient-3);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
 
         .header .room-id {
@@ -262,7 +263,7 @@
                     body: JSON.stringify({ player_name: name })
                 });
                 const data = await res.json();
-                if (data.status === 'success') {
+                if (res.ok && data.status === 'success') {
                     window.location.href = `/participant.html?room=${ROOM_ID}&name=${encodeURIComponent(name)}`;
                 } else {
                     showError(data.message || '加入失敗');
