@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>AI 智能分隊助手</title>
+    <title>TeamGenie - AI 智能分隊助手</title>
     <meta name="description" content="建立房間或加入房間，使用 AI 自動分隊">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -414,8 +414,8 @@
     <div class="app-container">
         <header class="app-header">
             <span class="logo-icon">⚡</span>
-            <h1>AI 智能分隊助手</h1>
-            <p class="subtitle">建立房間邀請朋友加入，AI 幫你即時分隊</p>
+            <h1>TeamGenie</h1>
+            <p class="subtitle">AI 智能分隊助手，建立房間邀請朋友加入，自動即時分隊</p>
         </header>
 
         <div class="action-cards">
@@ -442,6 +442,8 @@
             <h2>🏠 建立房間</h2>
             <label>你的名稱</label>
             <input type="text" id="createName" placeholder="輸入主持人名稱…">
+            <label>房間密碼 (如有)</label>
+            <input type="text" id="createPasscode" placeholder="輸入管理員密碼…" style="letter-spacing: 2px;">
             <div class="error-msg" id="createError"></div>
             <button class="btn btn-create" id="createBtn" onclick="createRoom()">
                 <span id="createBtnText">建立房間</span>
@@ -493,6 +495,7 @@
 
         async function createRoom() {
             const name = document.getElementById('createName').value.trim();
+            const passcode = document.getElementById('createPasscode').value.trim();
             if (!name) return showError('create', '請輸入你的名稱');
 
             setLoading('create', true);
@@ -500,7 +503,7 @@
                 const res = await fetch(`${API_BASE}/api/rooms`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ host_name: name })
+                    body: JSON.stringify({ host_name: name, passcode: passcode })
                 });
                 const data = await res.json();
                 if (res.ok && data.status === 'success') {

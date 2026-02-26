@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>主持人控制台 — AI 智能分隊助手</title>
+    <title>主持人控制台 — TeamGenie</title>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
@@ -1475,11 +1475,12 @@
 
         async function setPlayerTag(playerName, tag) {
             try {
-                await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/tag`, {
+                const res = await fetch(`${API_BASE}/api/rooms/${ROOM_ID}/tag`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ player_name: playerName, tag: tag })
                 });
+                if (!res.ok) throw new Error('API request failed');
             } catch (e) {
                 showToast('設定標籤失敗');
                 console.error(e);

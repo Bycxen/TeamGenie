@@ -5,12 +5,15 @@ import re
 import io
 import math
 import random
+import time
+import hashlib
+import datetime
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from fastapi import status as http_status
@@ -89,10 +92,10 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
     if player_tags is None:
         player_tags = {}
 
-    total_players = len(players)
-    if total_players == 0:
-        return "玩家名單為空。"
+    if not isinstance(players, list) or len(players) == 0:
+        return {"teams": [], "error": "玩家名單為空或格式錯誤。"}
 
+    total_players = len(players)
     if team_size:
         num_teams = math.ceil(total_players / team_size)
     elif num_teams:
@@ -134,8 +137,9 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
         if not tag_balance:
             return 0
         score = 0
+        normalized_tags = {str(k).strip().lower(): v for k, v in player_tags.items()}
         for team in teams:
-            tags = [player_tags.get(p) for p in team if player_tags.get(p)]
+            tags = [normalized_tags.get(str(p).strip().lower()) for p in team if normalized_tags.get(str(p).strip().lower())]
             score += len(tags) - len(set(tags))
         return score
 
@@ -337,6 +341,7 @@ async def api_sort_teams_v2(request: SortTeamRequest):
 
 class CreateRoomRequest(BaseModel):
     host_name: str
+    passcode: str = ""
 
 class JoinRoomRequest(BaseModel):
     player_name: str
@@ -355,9 +360,60 @@ class UpdateMatchRequest(BaseModel):
     match: List[dict]
 
 
+# Anti-Bruteforce State
+rate_limit_records = {}  # ip -> list of timestamps
+
+def _generate_passcode(dt_obj) -> str:
+    secret = os.environ.get("ADMIN_SECRET")
+    if not secret:
+        return ""
+    date_str = dt_obj.strftime("%Y-%m-%d")
+    raw = f"{secret}_{date_str}"
+    # SHA256 -> digest -> convert to an 8 digit string
+    h = hashlib.sha256(raw.encode()).hexdigest()
+    # take first 8 chars of hex, convert to int, then zero-pad to 8 digits
+    # easier way: just hash, take int, modulo 10^8
+    num = int(h, 16)
+    return f"{num % 100000000:08d}"
+
 @app.post("/api/rooms")
-async def create_room(request: CreateRoomRequest):
-    room = room_manager.create_room(request.host_name)
+async def create_room(request: CreateRoomRequest, fast_req: Request):
+    ip = fast_req.client.host if fast_req.client else "unknown"
+    now = time.time()
+    
+    # Clean up old timestamps
+    if ip in rate_limit_records:
+        rate_limit_records[ip] = [t for t in rate_limit_records[ip] if now - t < 60]
+    else:
+        rate_limit_records[ip] = []
+        
+    if len(rate_limit_records[ip]) >= 10:
+        return JSONResponse(
+            status_code=429,
+            content={"status": "error", "message": "請求過於頻繁，請稍後再試。"}
+        )
+
+    admin_secret = os.environ.get("ADMIN_SECRET")
+    if admin_secret:
+        today = datetime.datetime.now()
+        yesterday = today - datetime.timedelta(days=1)
+        
+        valid_codes = [_generate_passcode(today), _generate_passcode(yesterday)]
+        
+        if request.passcode not in valid_codes:
+            # Throttle and record failure
+            rate_limit_records[ip].append(now)
+            await asyncio.sleep(2)  # Time-delay against brute-force
+            return JSONResponse(
+                status_code=401,
+                content={"status": "error", "message": "房間密碼不正確"}
+            )
+
+    host_name = request.host_name.strip()
+    if not host_name:
+        return JSONResponse(status_code=400, content={"status": "error", "message": "名稱不能為空"})
+
+    room = room_manager.create_room(host_name)
     return {
         "status": "success",
         "data": room.to_dict()

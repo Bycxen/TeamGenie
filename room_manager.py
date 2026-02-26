@@ -122,29 +122,34 @@ class RoomManager:
         room = self.get_room(room_id)
         if not room:
             return False, "房間不存在"
-        # Case-insensitive check to prevent near-duplicate names
+        
         player_name_lower = player_name.strip().lower()
+        if not player_name_lower:
+            return False, "名稱不能為空"
+            
+        # Case-insensitive check to prevent near-duplicate names
         if any(p.name.strip().lower() == player_name_lower for p in room.players):
             return False, "此名稱已被使用"
+            
         room.players.append(Player(name=player_name.strip()))
         room.last_activity = time.time()
         return True, ""
 
     def set_player_tag(self, room_id: str, player_name: str, tag: str) -> bool:
         """主持人設定玩家標籤"""
-        room = self.get_room(room_id)
-        if not room:
-            return False
-        for p in room.players:
-            if p.name == player_name:
-                p.tag = tag
-                return True
+        if room := self.get_room(room_id):
+            target = player_name.strip().lower()
+            for p in room.players:
+                if p.name.strip().lower() == target:
+                    p.tag = tag
+                    return True
         return False
 
     def leave_room(self, room_id: str, player_name: str):
         room = self.get_room(room_id)
         if room:
-            room.players = [p for p in room.players if p.name != player_name]
+            target = player_name.strip().lower()
+            room.players = [p for p in room.players if p.name.strip().lower() != target]
 
     def update_teams(self, room_id: str, teams_data: list, ai_message: str = ""):
         room = self.get_room(room_id)

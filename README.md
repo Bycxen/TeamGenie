@@ -1,6 +1,6 @@
-# Agent Helloworld - AI 智能分隊助手 ⚡
+# TeamGenie - AI 智能分隊助手 ⚡
 
-這是一個基於 LLM Agent 與 FastAPI 打造的「AI 智能分隊助手」展示專案。使用者可以輸入玩家名單與特殊分隊條件（例如：Alice 與 Bob 不能同隊），系統將透過大型語言模型 (LLM) 呼叫後端工具，自動處理分配隊伍的邏輯。
+這是一個基於 LLM Agent 與 FastAPI 打造的「TeamGenie」展示專案。使用者可以輸入玩家名單與特殊分隊條件（例如：Alice 與 Bob 不能同隊），系統將透過大型語言模型 (LLM) 呼叫後端工具，自動處理分配隊伍的邏輯。
 
 ## 🌟 專案特色
 
@@ -76,6 +76,15 @@ $env:GROQ_API_KEY = "gsk_your_key_here"
 | `GROQ_API_KEY` | ✅ | Groq API 存取金鑰 |
 | `OPENAI_BASE_URL` | ❌ | 自訂 LLM 端點（預設 Groq） |
 | `CORS_ORIGINS` | ❌ | 允許的跨域來源（逗號分隔，預設 `*`） |
+| `ADMIN_SECRET` | ❌ | 用於產生每日浮動「主持人密碼」的私鑰 |
+
+> **💡 主持人密碼機制 (防暴力破解防護)**：
+> 若在環境變數中設定了 `ADMIN_SECRET`（例如：`export ADMIN_SECRET="your_secret"`），系統將啟用房間建立保護：
+> 1. 無法輕易被暴力破解（密碼長達 8 碼，計算基礎包含每日日期）
+> 2. 具有 IP Rate limiting 防護（連續猜錯會故意延遲 2 秒，徹底粉碎字典攻擊）
+> 3. 每天（過午夜後）自動變更
+> 若要取得今天的主持人密碼，請在終端機執行 `python get_passcode.py`。
+
 
 ### 3. 啟動 FastAPI 伺服器
 
@@ -166,3 +175,24 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 - **`main.py`** — 優化 `_tag_score` 標籤分數計算方式，直接使用陣列長度與 `set` 唯一值長度差值 (`len(tags) - len(set(tags))`) 計算重複標籤數，取代字典迴圈計數，大幅提升程式優雅度。
 - **`main.py`** — 簡化回傳隊伍資料的 JSON 結構生成迴圈，採用 List Comprehension 單行優雅返回。
 - **`host.html`** — 精簡 `generateBracket` 內的對戰組合陣列產生邏輯，利用 `JSON.stringify` 自動忽略 `undefined` 屬性的特性，移除冗餘的 `if` 判斷。
+
+### 2026-02-26 — 程式碼審查與修正 (Code Review)
+
+- **`room_manager.py`** — 新增名稱空白驗證：在 `join_room` 中防止玩家以全空白名稱加入房間。
+- **`main.py`** — 移除 `create_room` 內多餘的 `import datetime` 語句，因為該模組已在檔案頂端全域載入。
+
+### 2026-02-26 — 程式碼審查流程改為 Git-PR
+
+- **`.agent/workflows/code-review.md`** — 更新 Code Review 工作流程，改為 `git-pr` 模式。自動化流程現在會：
+  1. 建立新的 Review Git Branch (`git checkout -b`)
+  2. 執行 3 次 Review 與 Auto-fix 循環
+  3. 將結果與修正自動 Commit (`git commit`)
+  5. 透過 GitHub CLI (`gh pr create`) 自動發出 Pull Request。
+
+### 2026-02-26 — 第 3 次自動化 Code Review 修正
+
+- **`main.py`** — 修復 `generate_balanced_teams` 內的 `_tag_score` 標籤計分邏輯，現在會對 LLM 回傳的玩家名稱進行移除空白與全小寫正規化處理，徹底解決 LLM 產生大小寫不一致導致標籤判定失效的問題。
+- **`main.py`** — 新增 `/api/rooms` 建立房間時的主持人名稱空白檢核 (`request.host_name.strip()`)。
+- **`main.py`** — 在 `generate_balanced_teams` 新增了針對 `players` 參數的型別驗證，確保傳入值必定為陣列，防止因 LLM 幻覺導致的 `TypeError`。
+- **`room_manager.py`** — 強化 `set_player_tag` 與 `leave_room` 的玩家名稱比對邏輯，改用 `.strip().lower()` 確保比對不會因多餘空白或大小寫而失敗，並導入 Python `:=` walrus 運算子精簡程式碼寫法。
+- **`host.html`** — 完善 `setPlayerTag` 的 API 錯誤處理，現在會正確攔截 `!res.ok` 並拋出例外。
