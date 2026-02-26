@@ -142,6 +142,14 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 ## 📋 變更記錄
 
+### 2026-02-26 — 預設分隊規則調整
+
+- **`main.py`** — 當主持人未輸入任何分隊指令時，系統現在預設以 **2 人一組** 進行分隊（原為「分成 2 隊」）。此行為在三個層次同步生效：
+  1. `generate_balanced_teams`：`else` 分支改為 `team_size = 2`（以人數決定組數）
+  2. `run_agent` 的 `system_prompt`：加入「未指定分隊規則時，預設每隊 2 人」的提示
+  3. `/api/rooms/{room_id}/sort`：當 `user_message` 為空白時，自動補入「預設 2 人一組」指令，確保 AI 取得完整語境
+- **`host.html`** — 分隊指令輸入框改為**選填**：移除「未填不可送出」的前端驗證，`placeholder` 同步說明「可留空，預設 2 人一組」，讓主持人可直接按下「開始分隊」使用系統預設規則。
+
 ### 2026-02-26 — 程式碼審查修正
 
 - **`main.py`** — 所有錯誤回應（join / tag / sort / update-teams / update-match / qrcode）現在回傳正確的 HTTP 4xx/5xx 狀態碼，而非 200 OK，讓前端能夠正確偵測錯誤。
@@ -151,3 +159,10 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 - **`room_manager.py`** — 新增 `RoomConnectionManager.close_room()` 公開方法；`cleanup_stale_rooms` 改呼叫此方法，不再直接存取私有屬性 `_connections`。
 - **`index.html` / `join.html`** — 加入 `res.ok` 判斷，正確處理後端回傳的 HTTP 4xx 錯誤狀態。
 - **`host.html` / `participant.html`** — 比賽輪次標籤修正：1 場 → 決賽，2 場 → 準決賽，3 場以上 → 預選賽（原邏輯 `<= 2` 誤將 1 場也標為「第一輪」）。
+
+### 2026-02-26 — 程式碼精簡與架構重構 (Code Simplifier)
+
+- **`main.py`** — 簡化 `generate_balanced_teams` 內的驗證限制邏輯 (`_check_constraints`)，導入 `set` (`issubset`) 進行交集比對，取代多層迴圈與過度複雜的陣列搜索，提升效能與可讀性。
+- **`main.py`** — 優化 `_tag_score` 標籤分數計算方式，直接使用陣列長度與 `set` 唯一值長度差值 (`len(tags) - len(set(tags))`) 計算重複標籤數，取代字典迴圈計數，大幅提升程式優雅度。
+- **`main.py`** — 簡化回傳隊伍資料的 JSON 結構生成迴圈，採用 List Comprehension 單行優雅返回。
+- **`host.html`** — 精簡 `generateBracket` 內的對戰組合陣列產生邏輯，利用 `JSON.stringify` 自動忽略 `undefined` 屬性的特性，移除冗餘的 `if` 判斷。

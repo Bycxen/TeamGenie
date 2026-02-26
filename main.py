@@ -98,8 +98,9 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
     elif num_teams:
         team_size = math.ceil(total_players / num_teams)
     else:
-        num_teams = 2
-        team_size = math.ceil(total_players / num_teams)
+        # 預設：2 人一組
+        team_size = 2
+        num_teams = math.ceil(total_players / team_size)
 
     print(f"[後端執行] 收到玩家名單: {players}")
     print(f"[後端執行] 隊伍數: {num_teams}, 每隊人數: {team_size}")
@@ -109,31 +110,22 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
 
     # --- helper: 驗證限制 ---
     def _check_constraints(teams):
-        for team in teams:
-            team_lower = [str(p).strip().lower() for p in team]
-            # 不可同隊
-            for pair in disallowed_pairs:
-                if len(pair) == 2:
-                    p1 = str(pair[0]).strip().lower()
-                    p2 = str(pair[1]).strip().lower()
-                    if p1 in team_lower and p2 in team_lower:
-                        return False
+        team_sets = [{str(p).strip().lower() for p in team} for team in teams]
+        game_players = set().union(*team_sets)
+
+        # 不可同隊
+        for pair in disallowed_pairs:
+            if len(pair) == 2:
+                p1, p2 = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+                if any(p1 in t and p2 in t for t in team_sets):
+                    return False
+
         # 強制同隊
         for pair in forced_together:
-            if len(pair) < 2:
-                continue
-            pair_lower = [str(p).strip().lower() for p in pair]
-            # 找出第一個成員所在的隊伍
-            found_team = None
-            for team in teams:
-                t_lower = [str(p).strip().lower() for p in team]  # renamed to avoid shadowing outer team_lower
-                if pair_lower[0] in t_lower:
-                    found_team = t_lower
-                    break
-            if found_team is None:
-                continue
-            for p in pair_lower[1:]:
-                if p not in found_team:
+            if len(pair) >= 2:
+                pair_lower = {str(p).strip().lower() for p in pair}
+                first = str(pair[0]).strip().lower()
+                if first in game_players and not any(pair_lower.issubset(t) for t in team_sets):
                     return False
         return True
 
@@ -143,13 +135,8 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
             return 0
         score = 0
         for team in teams:
-            tag_counts = {}
-            for p in team:
-                t = player_tags.get(p, "")
-                if t:
-                    tag_counts[t] = tag_counts.get(t, 0) + 1
-            for count in tag_counts.values():
-                score += count - 1  # 同標籤同隊每多一人加1分
+            tags = [player_tags.get(p) for p in team if player_tags.get(p)]
+            score += len(tags) - len(set(tags))
         return score
 
     best_teams = None
@@ -164,10 +151,7 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
             continue
 
         if not tag_balance:
-            result_teams = []
-            for i, team in enumerate(teams):
-                result_teams.append({"name": f"第 {i+1} 隊", "players": team})
-            return {"teams": result_teams}
+            return {"teams": [{"name": f"第 {i+1} 隊", "players": team} for i, team in enumerate(teams)]}
 
         score = _tag_score(teams)
         if score < best_score:
@@ -177,16 +161,14 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
             break
 
     if best_teams:
-        result_teams = []
-        for i, team in enumerate(best_teams):
-            result_teams.append({"name": f"第 {i+1} 隊", "players": team})
-        return {"teams": result_teams}
+        return {"teams": [{"name": f"第 {i+1} 隊", "players": team} for i, team in enumerate(best_teams)]}
 
     return {"teams": [], "error": "無法找到滿足所有條件的分隊方式，請放寬條件或稍微調整名單。"}
 
 def run_agent(user_message, player_tags=None):
     system_prompt = (
         "你是一個專業的遊戲數據分析助理。請利用工具查詢玩家數據後再回答問題。\n"
+        "預設規則：若使用者未指定分隊人數或隊伍數，請以『每隊 2 人（2人一組）』作為預設值呼叫工具。\n"
         "重要：當你使用工具完成分隊後，請在回覆的最後附上結構化的 JSON 資料，"
         "格式為 [TEAMS_JSON]{...}[/TEAMS_JSON]，JSON 內容就是工具回傳的原始結構。"
         "例如：[TEAMS_JSON]{\"teams\":[{\"name\":\"第 1 隊\",\"players\":[\"Alice\",\"Bob\"]}]}[/TEAMS_JSON]"
@@ -452,9 +434,11 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
             player_infos.append(f"{p.name}({p.tag})")
         else:
             player_infos.append(p.name)
+    # 若使用者未提供分隊指令，補上預設「2人一組」
+    sort_instruction = request.user_message.strip() if request.user_message.strip() else "預設 2 人一組"
     augmented_message = (
         f"目前房間內的玩家有：{', '.join(player_infos)}。\n"
-        f"請根據以下指令進行分隊：{request.user_message}"
+        f"請根據以下指令進行分隊：{sort_instruction}"
     )
 
     try:

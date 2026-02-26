@@ -976,8 +976,7 @@
         <section class="section">
             <div class="section-label">AI 分隊指令</div>
             <div class="input-card">
-                <textarea id="userInput" rows="3" placeholder="輸入分隊規則，例如：
-• 2人一組
+                <textarea id="userInput" rows="3" placeholder="輸入分隊規則（可留空，預設 2 人一組），例如：
 • 分成三隊，但 Alex 和 Boris 不可同隊
 • 🔴標籤的人要盡量分開"></textarea>
             </div>
@@ -1140,7 +1139,6 @@
 
         async function sortTeams() {
             const input = document.getElementById('userInput').value.trim();
-            if (!input) return showToast('請輸入分隊條件！');
 
             const btn = document.getElementById('submitBtn');
             const spinner = document.getElementById('spinner');
@@ -1322,9 +1320,7 @@
             }
             const matchData = [];
             for (let i = 0; i < shuffled.length; i += 2) {
-                const pair = { left: shuffled[i] };
-                if (i + 1 < shuffled.length) pair.right = shuffled[i + 1];
-                matchData.push(pair);
+                matchData.push({ left: shuffled[i], right: shuffled[i + 1] });
             }
             renderBracketFromData(matchData);
             document.getElementById('matchSection').classList.add('visible');
