@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from fastapi import status as http_status
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List
 
 from room_manager import room_manager
@@ -340,18 +340,18 @@ async def api_sort_teams_v2(request: SortTeamRequest):
 # ───────────────────────────────────────
 
 class CreateRoomRequest(BaseModel):
-    host_name: str
-    passcode: str = ""
+    host_name: str = Field(..., max_length=50)
+    passcode: str = Field(default="", max_length=50)
 
 class JoinRoomRequest(BaseModel):
-    player_name: str
+    player_name: str = Field(..., max_length=50)
 
 class TagPlayerRequest(BaseModel):
-    player_name: str
-    tag: str
+    player_name: str = Field(..., max_length=50)
+    tag: str = Field(..., max_length=10)
 
 class RoomSortRequest(BaseModel):
-    user_message: str
+    user_message: str = Field(..., max_length=2000)
 
 class UpdateTeamsRequest(BaseModel):
     teams: List[dict]
@@ -378,7 +378,8 @@ def _generate_passcode(dt_obj) -> str:
 
 @app.post("/api/rooms")
 async def create_room(request: CreateRoomRequest, fast_req: Request):
-    ip = fast_req.client.host if fast_req.client else "unknown"
+    forwarded = fast_req.headers.get("x-forwarded-for")
+    ip = forwarded.split(",")[0].strip() if forwarded else (fast_req.client.host if fast_req.client else "unknown")
     now = time.time()
     
     # Clean up old timestamps

@@ -1030,7 +1030,7 @@
         let wsReconnectTimer = null;
         const params = new URLSearchParams(window.location.search);
         const ROOM_ID = params.get('room') || '';
-        const HOST_NAME = decodeURIComponent(params.get('name') || '');
+        const HOST_NAME = params.get('name') || '';
         const API_BASE = `${window.location.protocol}//${window.location.host}`;
         const WS_BASE = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
 
@@ -1235,6 +1235,7 @@
                     chip.addEventListener('dragend', () => {
                         chip.classList.remove('dragging');
                         document.querySelectorAll('.team-card.drag-over').forEach(c => c.classList.remove('drag-over'));
+                        dragData = null;
                     });
                     playersArea.appendChild(chip);
                 });
