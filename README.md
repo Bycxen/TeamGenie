@@ -196,3 +196,12 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 - **`main.py`** — 在 `generate_balanced_teams` 新增了針對 `players` 參數的型別驗證，確保傳入值必定為陣列，防止因 LLM 幻覺導致的 `TypeError`。
 - **`room_manager.py`** — 強化 `set_player_tag` 與 `leave_room` 的玩家名稱比對邏輯，改用 `.strip().lower()` 確保比對不會因多餘空白或大小寫而失敗，並導入 Python `:=` walrus 運算子精簡程式碼寫法。
 - **`host.html`** — 完善 `setPlayerTag` 的 API 錯誤處理，現在會正確攔截 `!res.ok` 並拋出例外。
+
+### 2026-02-26 — 程式碼安全性與效能重構 (Auto Code Review)
+
+- **`main.py`** — 修復了在反向代理（如 Render）後方執行時，限制請求速率時因只抓取 `fast_req.client.host` 導致所有請求都被視為來自同一個 IP 的邏輯錯誤，現在會正確擷取並解析 `x-forwarded-for` HTTP 標頭。
+- **`main.py`** — 強化 API 負載驗證機制，在 Pydantic Dataclass 加上 `Field(max_length=...)` 大幅降低了惡意使用者發送超大載荷進行 DoS 的機會，提升系統防護安全性。
+- **`host.html` / `participant.html`** — 移除了不必要的 `decodeURIComponent(params.get('name'))`。由於 `URLSearchParams` 已內建反轉義，二次 decodeURIComponent 會在名稱包含被編解碼保留字（如 `%`）時引發前端 JS 錯誤。
+- **`host.html`** — 改善 UI 操作時的記憶體分配。在拖曳名牌至非判定區結束拖曳時 (`dragend`)，顯式設定 `dragData = null;` 以讓系統安全釋放快取，減少幻象渲染錯誤。
+- **`room_manager.py`** — 修正了異步廣播時如果發生客戶端斷線或房間狀態同時修改導致迴圈存取 `self._connections` 發生的並行例外，現改由轉型 `list()` 取值再迭代避開問題。
+- **`room_manager.py`** — 防範潛在密碼學安全性隱患，將 `_generate_room_id` 內使用的 `random.choices` 改由 `secrets.choice` 工具生成，以達到真正亂數、密碼學安全的房間驗證系統，避免循序預測攻擊。

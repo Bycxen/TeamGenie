@@ -5,6 +5,7 @@ Room Manager — 房間狀態管理與 WebSocket 即時通訊
 import json
 import string
 import random
+import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -80,7 +81,7 @@ class RoomConnectionManager:
             return
         message = json.dumps(data, ensure_ascii=False)
         dead = []
-        for name, ws in self._connections[room_id]:
+        for name, ws in list(self._connections[room_id]):
             try:
                 await ws.send_text(message)
             except Exception:
@@ -102,7 +103,7 @@ class RoomManager:
     def _generate_room_id(self, length: int = 6) -> str:
         chars = string.ascii_uppercase + string.digits
         while True:
-            code = "".join(random.choices(chars, k=length))
+            code = "".join(secrets.choice(chars) for _ in range(length))
             if code not in self.rooms:
                 return code
 
