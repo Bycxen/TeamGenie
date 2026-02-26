@@ -151,6 +151,14 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 ## 📋 變更記錄
 
+### 2026-02-26 — 非同步連線清理與演算法最佳化 (Code Review)
+
+- **`room_manager.py`** — 修正 `cleanup_stale_rooms` 造成 Websocket 空間殘留與連線無法關閉的錯誤，變更為異步 Async Function 搭配 `await ws.close()` 釋放資源。
+- **`main.py`** — 針對 FastAPI 背景服務 `_periodic_room_cleanup` 確認 `await` 修飾以匹配異步架構變更，避免 RuntimeWarning 並確保清理機制順利運作。
+- **`main.py`** — 在 LLM 單發 JSON 解析邏輯加入防呆 `dict.get` 操作，防止單一 `[TEAMS_JSON]` 中丟失 `teams` Array 造成的 `TypeError`。
+- **`main.py`** — 在 `run_agent` 解析工具參數時，新增 `try-except json.JSONDecodeError` 攔截區塊，防禦 LLM 因為生成異常逸出字元的 JSON 導致伺服器崩潰的 500 系統錯誤。
+- **`main.py`** — 在 `_tag_score` 高頻運算（高達 10,000 次），將常態字典配置提至迴圈外部執行，極大化驗證演算法的效能。
+
 ### 2026-02-26 — 預設分隊規則調整
 
 - **`main.py`** — 當主持人未輸入任何分隊指令時，系統現在預設以 **2 人一組** 進行分隊（原為「分成 2 隊」）。此行為在三個層次同步生效：

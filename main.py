@@ -132,12 +132,13 @@ def generate_balanced_teams(players, num_teams=None, team_size=None,
                     return False
         return True
 
+    normalized_tags = {str(k).strip().lower(): v for k, v in player_tags.items()} if tag_balance else {}
+
     # --- helper: 標籤分散分數（越低越好）---
     def _tag_score(teams):
         if not tag_balance:
             return 0
         score = 0
-        normalized_tags = {str(k).strip().lower(): v for k, v in player_tags.items()}
         for team in teams:
             tags = [normalized_tags.get(str(p).strip().lower()) for p in team if normalized_tags.get(str(p).strip().lower())]
             score += len(tags) - len(set(tags))
@@ -202,7 +203,10 @@ def run_agent(user_message, player_tags=None):
         if tool_calls:
             for tool_call in tool_calls:
                 function_name = tool_call.function.name
-                function_args = json.loads(tool_call.function.arguments)
+                try:
+                    function_args = json.loads(tool_call.function.arguments)
+                except json.JSONDecodeError:
+                    function_args = {}
 
                 print(f"[系統日誌] Agent 決定呼叫工具：{function_name}")
                 print(f"[系統日誌] 傳入參數：{function_args}")
@@ -255,7 +259,7 @@ async def lifespan(app: FastAPI):
 async def _periodic_room_cleanup():
     while True:
         await asyncio.sleep(3600)
-        room_manager.cleanup_stale_rooms()
+        await room_manager.cleanup_stale_rooms()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -313,11 +317,13 @@ async def api_sort_teams_v2(request: SortTeamRequest):
         content = agent_result["content"]
         teams_data = agent_result.get("teams_data")
 
-        if teams_data and isinstance(teams_data, dict) and teams_data.get("teams"):
+        teams = []
+        if isinstance(teams_data, dict) and teams_data.get("teams"):
             teams = teams_data["teams"]
         else:
             parsed = _extract_teams_json(content)
-            teams = parsed["teams"] if parsed and "teams" in parsed else []
+            if parsed:
+                teams = parsed.get("teams", [])
 
         clean_content = re.sub(r'\[TEAMS_JSON\].*?\[/TEAMS_JSON\]', '', content, flags=re.DOTALL).strip()
 
@@ -503,11 +509,13 @@ async def sort_room_teams(room_id: str, request: RoomSortRequest):
         content = agent_result["content"] or ""
         teams_data = agent_result.get("teams_data")
 
-        if teams_data and isinstance(teams_data, dict) and teams_data.get("teams"):
+        teams = []
+        if isinstance(teams_data, dict) and teams_data.get("teams"):
             teams = teams_data["teams"]
         else:
             parsed = _extract_teams_json(content)
-            teams = parsed["teams"] if parsed and "teams" in parsed else []
+            if parsed:
+                teams = parsed.get("teams", [])
 
         clean_content = re.sub(r'\[TEAMS_JSON\].*?\[/TEAMS_JSON\]', '', content, flags=re.DOTALL).strip()
 

@@ -69,10 +69,16 @@ class RoomConnectionManager:
             if not self._connections[room_id]:
                 del self._connections[room_id]
 
-    def close_room(self, room_id: str):
+    async def close_room(self, room_id: str):
         """Remove all tracked connections for a room (used when a room is deleted)."""
         room_id = room_id.upper()
-        self._connections.pop(room_id, None)
+        if room_id in self._connections:
+            for name, ws in self._connections[room_id]:
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+            del self._connections[room_id]
 
     async def broadcast_json(self, room_id: str, data: dict):
         """向房間內所有人廣播 JSON 訊息"""
@@ -167,7 +173,7 @@ class RoomManager:
             room.status = "match_started"
             room.last_activity = time.time()
 
-    def cleanup_stale_rooms(self, max_age_seconds: int = 7200):
+    async def cleanup_stale_rooms(self, max_age_seconds: int = 7200):
         """清理超過指定時間未活動的房間（依最後活動時間計算）"""
         now = time.time()
         to_delete = [
@@ -176,7 +182,7 @@ class RoomManager:
         ]
         for rid in to_delete:
             del self.rooms[rid]
-            self.ws_manager.close_room(rid)
+            await self.ws_manager.close_room(rid)
         if to_delete:
             print(f"[清理] 已清理 {len(to_delete)} 個過期房間: {to_delete}")
 
